@@ -1,4 +1,4 @@
-"""Provision a least-privileged PostgreSQL login without printing its password."""
+"/""Provision a least-privileged PostgreSQL login without printing its password."""
 import os
 import sys
 from pathlib import Path

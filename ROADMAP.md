@@ -1,6 +1,6 @@
 # Kế hoạch nâng cấp
 
-Cập nhật 13/10/2026. Trạng thái ghi theo code trong repo; phần cần cấu hình trên Supabase/Vercel hoặc xác nhận với dữ liệu thật được ghi riêng bên dưới.
+Cập nhật 14/10/2026. Trạng thái ghi theo code trong repo; phần cần cấu hình trên Supabase/Vercel hoặc xác nhận với dữ liệu thật được ghi riêng bên dưới.
 
 ## Nhận diện ODO tự động tốt hơn — Đã triển khai
 
@@ -14,7 +14,6 @@ Cập nhật 13/10/2026. Trạng thái ghi theo code trong repo; phần cần c�
 
 - Dùng quy ước tiếng Việt: dấu chấm phân tách hàng nghìn, dấu phẩy cho thập phân (`1.234,5 km`); VND hiển thị số nguyên.
 - Chuyển giá trị nhập thành số chuẩn trước khi gửi API. Giá, tiền, ODO và dung tích bình được định dạng thống nhất trên giao diện.
-- Kiểm tra tự động phần parsing/hiển thị trên browser test vẫn cần chạy với PostgreSQL test riêng.
 
 ## Dữ liệu giá nhiên liệu lịch sử đáng tin cậy — Công cụ backfill đã có; chưa nhập dữ liệu vào Supabase
 
@@ -45,3 +44,84 @@ Cập nhật 13/10/2026. Trạng thái ghi theo code trong repo; phần cần c�
 - Cấu hình `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DATABASE_URL`, `APP_ORIGIN`, `CRON_SECRET` và `LEGACY_OWNER_EMAIL` (nếu có dữ liệu cũ) trên Vercel; đặt URL chuyển hướng Auth đúng domain.
 - Chạy migrations 001–003 trên Supabase và kiểm tra `/api/health` trả `database: ready`.
 - Thiết lập backup tự động/khôi phục thử trước khi coi việc bảo toàn dữ liệu là hoàn tất.
+
+## Cải thiện đăng nhập, đăng ký và email xác thực
+
+- Giữ thao tác đăng nhập và đăng ký luôn dễ thấy; chuyển sang tạo tài khoản không làm mất lối quay lại form đăng nhập.
+- Thiết kế lại email xác nhận tài khoản cho rõ ràng, đồng bộ với giao diện app; kiểm tra link hoạt động trên điện thoại và máy tính.
+- Sau khi xác nhận email, hiển thị trang báo thành công/lỗi và hướng dẫn đăng nhập.
+- Hoàn thiện email khôi phục mật khẩu và trang đặt lại mật khẩu: link mở đúng app, hiện form mật khẩu mới, xử lý link hết hạn và báo kết quả rõ ràng.
+
+## Lịch sử giá xăng trong app
+
+- Hiện chưa có dữ liệu giá lịch sử được nạp vào Supabase để đối chiếu; công cụ thu thập/import PVOIL đã có nhưng chưa chạy với dữ liệu thật.
+- Thu thập lịch sử PVOIL một lần, kiểm tra dữ liệu và preview trước khi import vào database.
+- Khi có dữ liệu, hiển thị và tra cứu theo loại nhiên liệu, vùng giá và thời điểm hiệu lực; phân biệt giá tham khảo với giá nhập tay.
+
+## Lộ trình sản phẩm theo phase
+
+Các mục chi tiết phía trên vẫn được giữ làm backlog nguồn. Danh sách dưới đây gom chúng theo thứ tự phụ thuộc; trạng thái là đánh giá từ repo ngày 21/12/2026, chưa xác nhận trạng thái dịch vụ production.
+
+### Phase 0 — Audit & Documentation — Hoàn thành tại local — P1
+
+- **Mục tiêu:** ghi nhận kiến trúc, tình trạng code/test và rủi ro; tạo chỉ dẫn ổn định cho các phiên phát triển sau.
+- **Công việc:** audit repo/Git/tài liệu/migrations; tạo `AGENTS.md`, `AUDIT.md`; đối chiếu và tổ chức roadmap.
+- **Dependencies:** không.
+- **Acceptance criteria:** báo cáo có bằng chứng và giới hạn kiểm chứng; lệnh test được chạy; không thay logic, DB, commit hay deploy.
+- **Trạng thái:** hoàn thành tại local; tài liệu chưa commit.
+
+### Phase 1 — Stability, Data Integrity & Testing — Chưa bắt đầu — P1
+
+- **Mục tiêu:** phát hiện sớm lỗi dữ liệu, quyền truy cập và luồng cốt lõi mà không dùng production làm nơi test.
+- **Công việc:** phục hồi coverage an toàn cho tạo/sửa/xóa log, ODO baseline/thứ tự, snapshot giá, quyền sở hữu và migrations; kiểm tra form sửa ODO decimal; thêm kiểm tra API/schema và luồng Auth/email trong môi trường tách biệt; kiểm chứng cron và lỗi DB.
+- **Dependencies:** Phase 0; cần một môi trường test được cô lập hoặc test double đáng tin cậy, không trỏ tới DB app.
+- **Acceptance criteria:** test không thể ghi production; migration test chứng minh giữ dữ liệu; user A không đọc/sửa dữ liệu user B; luồng thêm/sửa/xóa và ODO có regression tests; login/confirmation/recovery có kết quả rõ.
+- **Trạng thái:** chưa bắt đầu; hiện chỉ có 18 unit tests không kết nối PostgreSQL.
+
+### Phase 2 — Refactoring & Maintainability — Chưa bắt đầu — P2
+
+- **Mục tiêu:** giảm rủi ro chỉnh sửa sau khi đã có test bảo vệ.
+- **Công việc:** tách trách nhiệm trong `backend/services.py` và `public/app.js` theo ranh giới có lợi; chuẩn hóa xử lý lỗi/DTO; rà soát cấu hình và tài liệu tránh mâu thuẫn.
+- **Dependencies:** Phase 1.
+- **Acceptance criteria:** không đổi API/UI ngoài yêu cầu; nghiệp vụ không bị nhân đôi; test hiện có đều đạt và diff nhỏ theo từng đợt.
+- **Trạng thái:** chưa bắt đầu.
+
+### Phase 3 — Fuel Consumption Data Model — Chưa bắt đầu — P2
+
+- **Mục tiêu:** tính tiêu hao chỉ khi dữ liệu đủ điều kiện, không đánh đồng nhiên liệu mua thêm với nhiên liệu đã dùng.
+- **Công việc:** nghiên cứu Full Tank to Full Tank; xác định semantics cho `is_full_tank`, baseline, lần thiếu ODO/nhiên liệu và đổi xe/nhiên liệu; thiết kế migration mới nếu được duyệt.
+- **Dependencies:** Phase 1; thiết kế nghiệp vụ và migration cần người dùng duyệt trước khi đụng schema.
+- **Acceptance criteria:** có định nghĩa công thức/điều kiện đủ dữ liệu; dữ liệu cũ giữ nguyên; trường hợp thiếu/sai dữ liệu trả “chưa đủ dữ liệu”, không tạo số ước tính thành số thực tế.
+- **Trạng thái:** chưa bắt đầu; schema hiện chưa có `is_full_tank` trong bảng refueling mới.
+
+### Phase 4 — Analytics Dashboard — Chưa bắt đầu — P2
+
+- **Mục tiêu:** trình bày KPI có thể kiểm chứng theo xe và khoảng thời gian.
+- **Công việc:** tổng chi phí, chi phí theo tháng, tổng quãng đường và quãng đường theo tháng; tổng lít mua; chi phí/km chỉ trên đoạn có hai ODO hợp lệ; biến động giá từ các mốc đã lưu; so sánh xe với khoảng thời gian tương đương. L/100 km và km/L chỉ khi Phase 3 cung cấp chuỗi full-tank hợp lệ.
+- **Dependencies:** Phase 1; KPI tiêu hao phụ thuộc Phase 3; phân tích lịch giá phụ thuộc dữ liệu lịch sử đã xác minh.
+- **Acceptance criteria:** công thức và phạm vi dữ liệu được ghi rõ; đoạn baseline/thiếu ODO bị loại đúng; không suy tiêu hao từ bình 4 lít hoặc lít mua thêm; kiểm thử phép tính có dữ liệu biên.
+- **Trạng thái:** chưa bắt đầu.
+
+### Phase 5 — Mobile UX, PWA & Offline — Chưa bắt đầu — P2
+
+- **Mục tiêu:** làm thao tác thường ngày ổn định trên điện thoại và xử lý mất mạng minh bạch.
+- **Công việc:** đánh giá cài PWA, trạng thái tải/lỗi, hỗ trợ mạng yếu; chỉ lên kế hoạch ghi offline sau khi có quy tắc đồng bộ/xung đột và bảo vệ dữ liệu người dùng.
+- **Dependencies:** Phase 1; offline write cần thiết kế an toàn riêng.
+- **Acceptance criteria:** kiểm tra các kích thước mobile/desktop; trạng thái mạng rõ; không báo đã lưu khi server chưa xác nhận; không ghi đè log do đồng bộ trùng/xung đột.
+- **Trạng thái:** chưa bắt đầu; hiện giao diện responsive nhưng chưa có service worker/offline queue.
+
+### Phase 6 — OCR Improvement & Data Export — Chưa bắt đầu — P2
+
+- **Mục tiêu:** cải thiện gợi ý ODO và giúp người dùng xuất dữ liệu có thể mang đi.
+- **Công việc:** đánh giá OCR trên ảnh đại diện có nhãn kỳ vọng; ưu tiên giảm đọc nhầm đồng hồ tốc độ; giữ khoanh vùng tùy chọn và xác nhận người dùng; thiết kế export CSV/JSON có version và riêng tư.
+- **Dependencies:** Phase 1 để có test baseline; export cần chốt format và cảnh báo dữ liệu nhạy cảm.
+- **Acceptance criteria:** OCR không tự ghi log; độ chính xác được đo theo bộ ảnh; người dùng sửa được kết quả; export importable/documented và chỉ chứa dữ liệu của tài khoản hiện tại.
+- **Trạng thái:** OCR cơ bản đã triển khai; cải thiện và export chưa bắt đầu.
+
+### Phase 7 — User Testing & Product Optimization — Chưa bắt đầu — P3
+
+- **Mục tiêu:** xác nhận app dễ hiểu và hữu ích với cách sử dụng thực tế.
+- **Công việc:** quan sát tác vụ đăng nhập, thêm log, chụp ODO, sửa dữ liệu và đọc lịch sử; tổng hợp lỗi/khó hiểu; ưu tiên cải tiến dựa trên bằng chứng.
+- **Dependencies:** các luồng P1 ổn định; email/Auth và data integrity đã xác nhận.
+- **Acceptance criteria:** kịch bản và tiêu chí hoàn thành được ghi; phản hồi không lộ dữ liệu cá nhân; thay đổi UI có mục tiêu và được kiểm tra lại trên mobile.
+- **Trạng thái:** chưa bắt đầu.
