@@ -1,6 +1,8 @@
 """Small Supabase Auth REST client. Never logs tokens, passwords, or responses."""
 import json
 import os
+import re
+import hashlib
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -76,3 +78,29 @@ def current_user(token):
         return None
     return {'id': user_id, 'email': result.get('email', ''),
         'email_verified': bool(result.get('email_confirmed_at') or result.get('confirmed_at'))}
+
+
+def service_call(path, *, method='GET', payload=None):
+    """Supabase Admin API; service key is server-only and never returned or logged."""
+    url = os.environ.get('SUPABASE_URL', '').strip().rstrip('/')
+    key = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '').strip()
+    if not url.startswith('https://') or not key:
+        raise AuthConfigurationError('ChÆ°a cáº¥u hÃ¬nh Supabase Admin API phÃ­a server.')
+    body = None if payload is None else json.dumps(payload, separators=(',', ':')).encode()
+    headers = {'apikey': key, 'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}
+    if body is not None: headers['Content-Type'] = 'application/json'
+    req = Request(url + '/auth/v1/admin/' + path.lstrip('/'), data=body, headers=headers, method=method)
+    try:
+        with urlopen(req, timeout=8) as response:
+            content=response.read(512001)
+            if len(content)>512000: raise AuthError('Pháº£n há»“i quáº£n trá»‹ Supabase quÃ¡ lá»›n.',502)
+            return json.loads(content) if content else {}
+    except HTTPError as error:
+        if error.code == 429: raise AuthError('Thao tÃ¡c Ä‘ang quáº£i; vui lÃ²ng thá»­ láº¡i sau.',429) from None
+        raise AuthError('Supabase Admin API chÆ°a xá»­ lÃ½ Ä‘Æ°á»£c yÃªu cáº§u.',502) from None
+    except (URLError, TimeoutError, OSError):
+        raise AuthError('KhÃ´ng káº¿t ná»‘i Ä‘Æ°á»£c Supabase Admin API.',503) from None
+
+
+def send_password_reset(email, redirect_to):
+    return call('recover', payload={'email':email,'gotrue_meta_security':{},'redirect_to':redirect_to})

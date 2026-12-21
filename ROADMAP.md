@@ -78,7 +78,15 @@ Các mục chi tiết phía trên vẫn được giữ làm backlog nguồn. Dan
 - **Acceptance criteria:** test không thể ghi production; migration test chứng minh giữ dữ liệu; user A không đọc/sửa dữ liệu user B; luồng thêm/sửa/xóa và ODO có regression tests; login/confirmation/recovery có kết quả rõ.
 - **Trạng thái:** chưa bắt đầu; hiện chỉ có 18 unit tests không kết nối PostgreSQL.
 
-### Phase 2 — Refactoring & Maintainability — Chưa bắt đầu — P2
+### Phase 2 — Authentication, Authorization & Admin — Thiết kế chờ xác nhận — P1
+
+- **Mục tiêu:** hoàn thiện Auth, profile, username, Google OAuth và an toàn phân quyền; ưu tiên trước Analytics.
+- **Công việc:** theo AUTH_DESIGN.md: đăng ký có consent, login email/username, callback/email recovery, profiles/roles/audit, account lock, admin read-only và bootstrap admin có xác nhận.
+- **Dependencies:** Phase 1; xác nhận UUID Admin, chính sách consent/verification, username, quyền riêng tư và cấu hình Google/Supabase.
+- **Acceptance criteria:** giữ Auth UUID và ownership hiện có; User/Admin permission matrix được test; không cấp quyền từ client; khóa tài khoản chặn API; thao tác admin/đọc PII được audit; email/OAuth flow qua test desktop/mobile.
+- **Trạng thái:** tài liệu thiết kế đã có; chờ quyết định sản phẩm và chưa triển khai.
+
+### Phase 3 — Refactoring & Maintainability — Chưa bắt đầu — P2
 
 - **Mục tiêu:** giảm rủi ro chỉnh sửa sau khi đã có test bảo vệ.
 - **Công việc:** tách trách nhiệm trong `backend/services.py` và `public/app.js` theo ranh giới có lợi; chuẩn hóa xử lý lỗi/DTO; rà soát cấu hình và tài liệu tránh mâu thuẫn.
@@ -86,7 +94,7 @@ Các mục chi tiết phía trên vẫn được giữ làm backlog nguồn. Dan
 - **Acceptance criteria:** không đổi API/UI ngoài yêu cầu; nghiệp vụ không bị nhân đôi; test hiện có đều đạt và diff nhỏ theo từng đợt.
 - **Trạng thái:** chưa bắt đầu.
 
-### Phase 3 — Fuel Consumption Data Model — Chưa bắt đầu — P2
+### Phase 4 — Fuel Consumption Data Model — Chưa bắt đầu — P2
 
 - **Mục tiêu:** tính tiêu hao chỉ khi dữ liệu đủ điều kiện, không đánh đồng nhiên liệu mua thêm với nhiên liệu đã dùng.
 - **Công việc:** nghiên cứu Full Tank to Full Tank; xác định semantics cho `is_full_tank`, baseline, lần thiếu ODO/nhiên liệu và đổi xe/nhiên liệu; thiết kế migration mới nếu được duyệt.
@@ -94,15 +102,15 @@ Các mục chi tiết phía trên vẫn được giữ làm backlog nguồn. Dan
 - **Acceptance criteria:** có định nghĩa công thức/điều kiện đủ dữ liệu; dữ liệu cũ giữ nguyên; trường hợp thiếu/sai dữ liệu trả “chưa đủ dữ liệu”, không tạo số ước tính thành số thực tế.
 - **Trạng thái:** chưa bắt đầu; schema hiện chưa có `is_full_tank` trong bảng refueling mới.
 
-### Phase 4 — Analytics Dashboard — Chưa bắt đầu — P2
+### Phase 5 — Analytics Dashboard — Chưa bắt đầu — P2
 
 - **Mục tiêu:** trình bày KPI có thể kiểm chứng theo xe và khoảng thời gian.
 - **Công việc:** tổng chi phí, chi phí theo tháng, tổng quãng đường và quãng đường theo tháng; tổng lít mua; chi phí/km chỉ trên đoạn có hai ODO hợp lệ; biến động giá từ các mốc đã lưu; so sánh xe với khoảng thời gian tương đương. L/100 km và km/L chỉ khi Phase 3 cung cấp chuỗi full-tank hợp lệ.
-- **Dependencies:** Phase 1; KPI tiêu hao phụ thuộc Phase 3; phân tích lịch giá phụ thuộc dữ liệu lịch sử đã xác minh.
+- **Dependencies:** Phase 1 và Phase 2 cho cô lập theo tài khoản/Admin; KPI tiêu hao phụ thuộc Phase 4; phân tích lịch giá phụ thuộc dữ liệu lịch sử đã xác minh.
 - **Acceptance criteria:** công thức và phạm vi dữ liệu được ghi rõ; đoạn baseline/thiếu ODO bị loại đúng; không suy tiêu hao từ bình 4 lít hoặc lít mua thêm; kiểm thử phép tính có dữ liệu biên.
 - **Trạng thái:** chưa bắt đầu.
 
-### Phase 5 — Mobile UX, PWA & Offline — Chưa bắt đầu — P2
+### Phase 6 — Mobile UX, PWA & Offline — Chưa bắt đầu — P2
 
 - **Mục tiêu:** làm thao tác thường ngày ổn định trên điện thoại và xử lý mất mạng minh bạch.
 - **Công việc:** đánh giá cài PWA, trạng thái tải/lỗi, hỗ trợ mạng yếu; chỉ lên kế hoạch ghi offline sau khi có quy tắc đồng bộ/xung đột và bảo vệ dữ liệu người dùng.
@@ -110,7 +118,7 @@ Các mục chi tiết phía trên vẫn được giữ làm backlog nguồn. Dan
 - **Acceptance criteria:** kiểm tra các kích thước mobile/desktop; trạng thái mạng rõ; không báo đã lưu khi server chưa xác nhận; không ghi đè log do đồng bộ trùng/xung đột.
 - **Trạng thái:** chưa bắt đầu; hiện giao diện responsive nhưng chưa có service worker/offline queue.
 
-### Phase 6 — OCR Improvement & Data Export — Chưa bắt đầu — P2
+### Phase 7 — OCR Improvement & Data Export — Chưa bắt đầu — P2
 
 - **Mục tiêu:** cải thiện gợi ý ODO và giúp người dùng xuất dữ liệu có thể mang đi.
 - **Công việc:** đánh giá OCR trên ảnh đại diện có nhãn kỳ vọng; ưu tiên giảm đọc nhầm đồng hồ tốc độ; giữ khoanh vùng tùy chọn và xác nhận người dùng; thiết kế export CSV/JSON có version và riêng tư.
@@ -118,7 +126,7 @@ Các mục chi tiết phía trên vẫn được giữ làm backlog nguồn. Dan
 - **Acceptance criteria:** OCR không tự ghi log; độ chính xác được đo theo bộ ảnh; người dùng sửa được kết quả; export importable/documented và chỉ chứa dữ liệu của tài khoản hiện tại.
 - **Trạng thái:** OCR cơ bản đã triển khai; cải thiện và export chưa bắt đầu.
 
-### Phase 7 — User Testing & Product Optimization — Chưa bắt đầu — P3
+### Phase 8 — User Testing & Product Optimization — Chưa bắt đầu — P3
 
 - **Mục tiêu:** xác nhận app dễ hiểu và hữu ích với cách sử dụng thực tế.
 - **Công việc:** quan sát tác vụ đăng nhập, thêm log, chụp ODO, sửa dữ liệu và đọc lịch sử; tổng hợp lỗi/khó hiểu; ưu tiên cải tiến dựa trên bằng chứng.
