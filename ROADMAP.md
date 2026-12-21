@@ -118,13 +118,22 @@ Các mục chi tiết phía trên vẫn được giữ làm backlog nguồn. Dan
 - **Acceptance criteria:** kiểm tra các kích thước mobile/desktop; trạng thái mạng rõ; không báo đã lưu khi server chưa xác nhận; không ghi đè log do đồng bộ trùng/xung đột.
 - **Trạng thái:** chưa bắt đầu; hiện giao diện responsive nhưng chưa có service worker/offline queue.
 
-### Phase 7 — OCR Improvement & Data Export — Chưa bắt đầu — P2
+### Phase 7 — OCR Improvement & Data Export — OCR cơ học cơ bản đã triển khai; export và loại đồng hồ khác chưa làm — P2
 
 - **Mục tiêu:** cải thiện gợi ý ODO và giúp người dùng xuất dữ liệu có thể mang đi.
-- **Công việc:** đánh giá OCR trên ảnh đại diện có nhãn kỳ vọng; ưu tiên giảm đọc nhầm đồng hồ tốc độ; giữ khoanh vùng tùy chọn và xác nhận người dùng; thiết kế export CSV/JSON có version và riêng tư.
+- **Công việc:** detector ODO cơ học hiện tìm connected components, xếp hàng theo chiều cao/khoảng cách, fit đường thẳng và căn góc liên tục tới ±32°; Tesseract chạy trên crop đã căn; người dùng xác nhận và có thể chọn phần thập phân 0–9 hoặc chỉ dùng km nguyên. Tiếp tục đánh giá ảnh đại diện có nhãn kỳ vọng, giảm đọc nhầm đồng hồ tốc độ, rồi thiết kế export CSV/JSON có version và riêng tư.
 - **Dependencies:** Phase 1 để có test baseline; export cần chốt format và cảnh báo dữ liệu nhạy cảm.
 - **Acceptance criteria:** OCR không tự ghi log; độ chính xác được đo theo bộ ảnh; người dùng sửa được kết quả; export importable/documented và chỉ chứa dữ liệu của tài khoản hiện tại.
-- **Trạng thái:** OCR cơ bản đã triển khai; cải thiện và export chưa bắt đầu.
+- **Trạng thái:** tự tìm/căn dãy cơ học và xác nhận phần thập phân đã triển khai tại local; chưa kiểm chứng trên ảnh ODO thật. Export chưa bắt đầu.
+- **Kiểm thử local thực tế:** Edge headless + Tesseract.js trên ảnh tổng hợp nghiêng −18°: phát hiện 5 chữ số nguyên, góc ước lượng −18,35°, crop preview có mặt; Tesseract đọc `18443` (hiển thị Việt Nam `18.443`), hiện 0–9 và km nguyên để người dùng chọn bánh cuối. Toàn luồng khoảng 1,5 giây trong lượt đo này. Đây không phải benchmark ảnh xe thật.
+
+Backlog OCR chưa triển khai:
+
+- Hỗ trợ đồng hồ cơ có 6 chữ số nguyên và nhiều kiểu thiết kế đồng hồ cơ.
+- Hỗ trợ đồng hồ điện tử LCD, LED/seven-segment và tự động phân loại cơ/điện tử.
+- Cải thiện thiếu sáng, phản chiếu và biến dạng phối cảnh.
+- Đối chiếu kết quả với lịch sử ODO từng xe.
+- Xây bộ ảnh benchmark có nhãn và đo độ chính xác; chỉ nghiên cứu model nhận diện chuyên biệt nếu benchmark cho thấy Tesseract/vision hiện tại không đủ.
 
 ### Phase 8 — User Testing & Product Optimization — Chưa bắt đầu — P3
 
