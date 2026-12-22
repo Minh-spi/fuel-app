@@ -18,8 +18,22 @@ def apply_migrations(url=None, *, backup_dir=None):
         db.execute('SELECT pg_advisory_xact_lock(721604, 2)')
         exists = db.execute("SELECT to_regclass('fuel_app.schema_migrations') AS name").fetchone()['name']
         applied = {r['version'] for r in db.execute('SELECT version FROM schema_migrations')} if exists else set()
-        for path in sorted((ROOT / 'migrations').glob('[0-9]*.sql')):
+        paths=sorted((ROOT / 'migrations').glob('[0-9]*.sql'))
+        known={path.stem for path in paths}
+        unknown=applied-known
+        if unknown:
+            raise ValueError('Database contains migration versions absent from this source: '+', '.join(sorted(unknown)))
+        for path in paths:
             if path.stem not in applied:
+                if path.stem=='004_user_profiles_roles_audit':
+                    # 004 grants runtime access. Provision the role first when setting up a
+                    # fresh database; do not change an existing role password.
+                    role=db.execute("SELECT 1 FROM pg_roles WHERE rolname='fuel_runtime'").fetchone()
+                    if not role:
+                        password=os.environ.get('RUNTIME_DB_PASSWORD')
+                        if not password:
+                            raise ValueError('Migration 004 requires fuel_runtime. Set RUNTIME_DB_PASSWORD locally or create the runtime role first.')
+                        db.execute(sql.SQL('CREATE ROLE fuel_runtime LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT').format(sql.Literal(password)))
                 if path.stem == '002_fuel_catalog':
                     # Take a consistent, private backup before removing obsolete columns.
                     db.execute('LOCK TABLE vehicles, fuel_prices, fuel_logs, metadata IN ACCESS EXCLUSIVE MODE')

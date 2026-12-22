@@ -249,7 +249,8 @@ def admin_audit_logs():
 
 @app.get('/api/health')
 def health():
-    return respond(check_database())
+    result=check_database()
+    return respond(result,200 if result.get('ok') else 503)
 
 @app.get('/api/quote')
 def quote():

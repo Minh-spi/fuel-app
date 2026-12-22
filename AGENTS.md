@@ -52,6 +52,9 @@ Only claim checks that were actually run. Current tests do not verify SQL behavi
 
 - Never use production data for tests that write. No PostgreSQL integration tests currently exist; do not reintroduce tests that truncate/reset a database.
 - Preserve existing records. Never reset production, modify an applied migration, or run migrations against production without explicit user approval. Add a new ordered migration for schema changes; migrations run explicitly, never at app startup.
+- Before completing database-related work, compare every SQL table/column/privilege used by the changed code with migrations and runtime grants. Ensure `schema_migrations` records every source migration in order.
+- Before a deployment that changes DB-dependent code, run `.venv\Scripts\python.exe scripts/check_database.py` against the intended environment. It must exit 0 and report the expected migration set, required tables/columns and runtime grants. If not ready, report the exact missing items; do not auto-migrate or deploy around the failure. Apply migrations explicitly with `scripts/migrate.py` only after user approval for the target database.
+- `scripts/setup_database.py` is for explicit setup; never run it as an app startup hook. Do not use production as a test database.
 - Do not edit `.env*`, expose credentials, or add secrets to documentation/Git. Do not overwrite user changes.
 - Do not commit, push, deploy, or run production data imports without explicit user authorization. Never use `git reset --hard` or force push.
 

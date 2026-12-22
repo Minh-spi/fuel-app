@@ -9,7 +9,9 @@ from backend.diagnostics import check_database, database_problem
 
 def main():
     try:
-        print(json.dumps(check_database()))
+        result=check_database()
+        print(json.dumps(result,ensure_ascii=True))
+        if not result['ok']: return 1
     except (ConfigurationError, psycopg.Error) as error:
         code, message = database_problem(error)
         print(json.dumps({'ok':False,'code':code,'error':message},ensure_ascii=True))

@@ -47,6 +47,16 @@ Runtime URL có thể dùng SUPABASE_DB_URL/POSTGRES_URL nếu chưa có DATABAS
 
 ## GitHub và Vercel
 
+### Kiểm tra tương thích database trước deploy
+
+Trước khi đẩy một thay đổi backend có truy vấn SQL, Auth/profile, quyền hoặc migration, chạy từ checkout local đang định deploy:
+
+```powershell
+.venv\Scripts\python.exe scripts/check_database.py
+```
+
+Lệnh này chỉ đọc database và phải trả `ok: true`; nếu báo migration, bảng/cột hoặc quyền thiếu thì dừng deploy. Chạy `.venv\Scripts\python.exe scripts/migrate.py` là thao tác ghi riêng, chỉ thực hiện sau khi xác nhận đúng project/backup và được chủ sở hữu cho phép. Không chạy migration trong Vercel build, server startup hoặc API request.
+
 Commit `backend/`, `migrations/`, `public/` (trừ vendor), `scripts/`, `tests/`, app.py, server.py, prices.py, requirements*.txt, package*.json, vercel.json, .python-version, .gitignore, .vercelignore và tài liệu README/DATABASE/DEPLOYMENT/CONFIGURATION.
 
 Không commit `note/`, `.env.local`, `.venv/`, node_modules, public/vendor, __pycache__. Ảnh mẫu từng ở root đã chuyển vào note; Git sẽ ghi nhận xóa đường dẫn cũ khi bạn stage thay đổi. Không commit file chứa mật khẩu.

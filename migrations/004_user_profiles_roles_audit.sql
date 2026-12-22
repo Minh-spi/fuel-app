@@ -75,5 +75,6 @@ GRANT SELECT, INSERT ON user_roles TO fuel_runtime;
 GRANT SELECT, INSERT ON reserved_usernames TO fuel_runtime;
 GRANT SELECT, INSERT ON audit_logs TO fuel_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON auth_rate_limits TO fuel_runtime;
+GRANT SELECT ON schema_migrations TO fuel_runtime;
 GRANT USAGE, SELECT ON SEQUENCE audit_logs_id_seq TO fuel_runtime;
 INSERT INTO schema_migrations(version) VALUES('004_user_profiles_roles_audit');

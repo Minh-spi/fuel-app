@@ -14,6 +14,12 @@ class DatabaseConfigurationTests(unittest.TestCase):
         self.assertEqual(response.get_json()['code'],'database_configuration')
         self.assertIn('Redeploy',response.get_json()['error'])
 
+    def test_health_is_not_ready_when_database_schema_is_incomplete(self):
+        with patch('app.check_database',return_value={'ok':False,'database':'not_ready','missing_migrations':['004_user_profiles_roles_audit'],'missing_tables':['profiles']}):
+            response=app.test_client().get('/api/health')
+        self.assertEqual(response.status_code,503)
+        self.assertEqual(response.get_json()['missing_migrations'],['004_user_profiles_roles_audit'])
+
     def test_aliases_and_explicit_priority(self):
         url='postgresql://user:secret@localhost:5432/fuel_learning'
         for name in ('DATABASE_URL','SUPABASE_DB_URL','POSTGRES_URL'):
