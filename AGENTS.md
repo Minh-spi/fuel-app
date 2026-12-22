@@ -33,6 +33,7 @@ The app listens on `http://127.0.0.1:8000`. Configure local values in the ignore
 ```powershell
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 .venv\Scripts\python.exe -m py_compile app.py backend\*.py
+node --check public\app.js
 npm.cmd ls --depth=0
 git diff --check
 ```
@@ -54,6 +55,10 @@ Only claim checks that were actually run. Current tests do not verify SQL behavi
 - Preserve existing records. Never reset production, modify an applied migration, or run migrations against production without explicit user approval. Add a new ordered migration for schema changes; migrations run explicitly, never at app startup.
 - Before completing database-related work, compare every SQL table/column/privilege used by the changed code with migrations and runtime grants. Ensure `schema_migrations` records every source migration in order.
 - Before a deployment that changes DB-dependent code, run `.venv\Scripts\python.exe scripts/check_database.py` against the intended environment. It must exit 0 and report the expected migration set, required tables/columns and runtime grants. If not ready, report the exact missing items; do not auto-migrate or deploy around the failure. Apply migrations explicitly with `scripts/migrate.py` only after user approval for the target database.
+- Keep `SMTP_SETUP.md` and `CONFIGURATION.md` aligned with Supabase OTP expiry/template settings. If the Confirm signup template says five minutes, Supabase Email OTP expiration and `AUTH_OTP_TTL_SECONDS` must both be 300.
+- Authentication requests must go through Flask `/api/auth/*`; browser code must not call Supabase Auth endpoints directly. Keep Supabase Auth as the identity/password/OTP authority, never persist OTPs or passwords in PostgreSQL, and never grant roles from client-provided metadata.
+- OTP expiry displayed by the UI must match Supabase Auth's configured email OTP expiry and `AUTH_OTP_TTL_SECONDS`. Test registration/OTP only with mocked Auth or a disposable Supabase project and an address controlled by the user; never send test mail to unrelated people.
+- Keep user-facing infrastructure errors generic. Server logs may include a request ID, safe error category and SQLSTATE, but never SQL parameters, credentials, passwords, OTPs, access/refresh tokens or raw Auth responses.
 - `scripts/setup_database.py` is for explicit setup; never run it as an app startup hook. Do not use production as a test database.
 - Do not edit `.env*`, expose credentials, or add secrets to documentation/Git. Do not overwrite user changes.
 - Do not commit, push, deploy, or run production data imports without explicit user authorization. Never use `git reset --hard` or force push.

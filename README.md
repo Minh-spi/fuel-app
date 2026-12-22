@@ -25,7 +25,7 @@ Một schema `fuel_app`, hiện có 8 bảng. Khóa chính nghiệp vụ là TEX
 - `refueling_logs`: dữ liệu trung tâm, snapshot giá/lít và loại nhiên liệu thực tế của lần đổ.
 - `app_metadata`, `app_locks`, `price_sync_runs`, `schema_migrations`: trạng thái, khóa đồng bộ, nhật ký từng lượt lấy giá và phiên bản schema.
 
-Supabase Auth quản lý đăng ký/đăng nhập/khôi phục mật khẩu. API xác minh access token với Supabase Auth; `vehicles.owner_id` giới hạn dữ liệu từng tài khoản. Giá tự động là dữ liệu tham chiếu dùng chung; giá nhập tay thuộc tài khoản tạo nó. Nếu database còn dữ liệu cũ chưa gán chủ, phải cấu hình `LEGACY_OWNER_EMAIL` bằng email đã xác nhận của chủ sở hữu trước khi đăng nhập đầu tiên.
+Supabase Auth quản lý đăng ký OTP, đăng nhập, refresh/logout và khôi phục mật khẩu; trình duyệt gọi Auth qua Flask `/api/auth/*`. OTP được Supabase tạo/xác minh, không lưu trong PostgreSQL. API xác minh access token với Supabase Auth; `vehicles.owner_id` giới hạn dữ liệu từng tài khoản. Giá tự động là dữ liệu tham chiếu dùng chung; giá nhập tay thuộc tài khoản tạo nó. Nếu database còn dữ liệu cũ chưa gán chủ, phải cấu hình `LEGACY_OWNER_EMAIL` bằng email đã xác nhận của chủ sở hữu trước khi đăng nhập đầu tiên. Xem [SMTP_SETUP.md](SMTP_SETUP.md) để cấu hình OTP.
 
 Chi tiết: [DATABASE.md](DATABASE.md). Baseline/quãng đường tính riêng mỗi xe từ lịch sử; không tính khoảng cách trước lần theo dõi đầu tiên. Log thiếu ODO không nội suy. Đổi loại nhiên liệu mặc định không thay đổi snapshot log cũ. Dung tích bình không đủ để suy ra mức tiêu hao hoặc nhiên liệu còn lại.
 
@@ -43,7 +43,7 @@ npm.cmd run setup:ocr
 
 Mở http://127.0.0.1:8000. Có thể thêm `--host 0.0.0.0` để truy cập từ điện thoại cùng mạng. Chỉ sync giá khi bấm cập nhật. Model OCR được pin qua npm, ảnh xử lý tại trình duyệt.
 
-Trong `.env.local`, lấy `SUPABASE_URL` ở Supabase Dashboard → **Connect** → **Project URL** (hoặc **Integrations → Data API → API URL**); lấy `SUPABASE_ANON_KEY`/`SUPABASE_PUBLISHABLE_KEY` riêng ở **Settings → API Keys**. URL phải dạng `https://<project-ref>.supabase.co`, không phải key hay database connection string. Thêm `http://127.0.0.1:8000` vào Supabase Auth → URL Configuration → Redirect URLs để xác nhận email và đặt lại mật khẩu hoạt động local.
+Trong `.env.local`, lấy `SUPABASE_URL` ở Supabase Dashboard → **Connect** → **Project URL** (hoặc **Integrations → Data API → API URL**); lấy `SUPABASE_ANON_KEY`/`SUPABASE_PUBLISHABLE_KEY` riêng ở **Settings → API Keys**. URL phải dạng `https://<project-ref>.supabase.co`, không phải key hay database connection string. Thêm `http://127.0.0.1:8000` vào Supabase Auth → URL Configuration → Redirect URLs để đặt lại mật khẩu hoạt động local. Đăng ký OTP cần Confirm email, expiry 300 giây, SMTP và `AUTH_OTP_TTL_SECONDS=300`; hướng dẫn ở [SMTP_SETUP.md](SMTP_SETUP.md).
 
 ## Nhập lịch sử giá PVOIL một lần
 
@@ -70,4 +70,4 @@ Run the unit tests that do not connect to PostgreSQL:
 
 ## Nâng cấp / triển khai
 
-**Code mới cần migration `003_ownership_and_sync` sau 001/002.** Xem [DEPLOYMENT.md](DEPLOYMENT.md) để cấu hình Auth, giữ dữ liệu cũ và nâng schema. Deploy Vercel không xóa PostgreSQL; migrations được áp dụng riêng, có phiên bản.
+**Code mới cần migrations 001–004.** Xem [DEPLOYMENT.md](DEPLOYMENT.md) để cấu hình Auth, giữ dữ liệu cũ và nâng schema. Deploy Vercel không xóa PostgreSQL; migrations được áp dụng riêng, có phiên bản.

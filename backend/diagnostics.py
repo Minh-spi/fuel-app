@@ -18,6 +18,7 @@ def database_problem(error):
 
 def check_database():
     with connect(readonly=True) as db:
+        database_identity=db.execute('SELECT current_database() AS database,current_user AS role').fetchone()
         required={
             'vehicles':{'id','owner_id','name','license_plate','default_fuel_type_id','price_zone','city','tank_capacity_liters','created_at','vehicle_type','transmission_type','brand','model','model_year','engine_displacement_cc','purchased_on','notes','is_active','updated_at'},
             'refueling_logs':{'id','vehicle_id','refueled_on','refueled_time','odometer_tenths','total_cost_vnd','unit_price_vnd_per_liter','volume_liters','notes','fuel_price_id','fuel_type_id','price_zone','odo_source','created_at','updated_at'},
@@ -52,6 +53,8 @@ def check_database():
             'user_roles':('SELECT','INSERT'),'audit_logs':('SELECT','INSERT'),'reserved_usernames':('SELECT','INSERT'),
             'auth_rate_limits':('SELECT','INSERT','UPDATE','DELETE')}
         missing_privileges=[]
+        if database_identity['role']!='fuel_runtime':
+            missing_privileges.append('DATABASE_URL must connect as fuel_runtime')
         for table,privileges in required_privileges.items():
             if table not in present: continue
             for privilege in privileges:
@@ -66,7 +69,8 @@ def check_database():
             missing_privileges.append('fuel_app:USAGE')
     if has_migrations and not migration_ledger_readable: missing_privileges.append('fuel_app.schema_migrations:SELECT')
     ok=migration_ledger_readable and not any((missing_tables,missing_columns,missing_migrations,unknown_migrations,missing_privileges))
-    return {'ok':ok,'database':'ready' if ok else 'not_ready','current_migration':max(applied) if applied else None,
+    return {'ok':ok,'database':'ready' if ok else 'not_ready','database_identity':database_identity,
+        'current_migration':max(applied) if applied else None,
         'migration_ledger_readable':migration_ledger_readable,
         'expected_migrations':sorted(expected),'missing_migrations':missing_migrations,'unknown_migrations':unknown_migrations,
         'missing_tables':missing_tables,'missing_columns':missing_columns,'missing_privileges':missing_privileges}

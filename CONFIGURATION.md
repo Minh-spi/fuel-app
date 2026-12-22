@@ -26,6 +26,8 @@ Trình duyệt ── app/API ──> Vercel ── DATABASE_URL ──> Supabas
 | `APP_ORIGIN` | Khi chạy local, domain local app; trên Vercel, domain deployment chính. Không thêm dấu `/` cuối. |
 | `CRON_SECRET` | Chuỗi ngẫu nhiên riêng dài tối thiểu 32 ký tự để bảo vệ endpoint Cron. Local có thể để trống nếu không thử Cron; Vercel Production cần đặt. |
 | `LEGACY_OWNER_EMAIL` | Chỉ cần nếu PostgreSQL có dữ liệu cũ chưa gán chủ. Điền email đã xác nhận của tài khoản sẽ sở hữu dữ liệu đó. Nếu database mới hoàn toàn, để trống. |
+| `AUTH_OTP_TTL_SECONDS` | Bắt buộc cho đăng ký OTP. Đặt `300` và đặt cùng thời hạn 5 phút trong Supabase Auth → Email OTP expiration. Hai cấu hình phải khớp. |
+| `AUTH_OTP_RESEND_SECONDS` | Khoảng chờ gửi lại OTP; mặc định `60`, phải bằng hoặc lớn hơn giới hạn gửi của Supabase Auth. |
 
 Không cần thêm các biến timeout trừ khi muốn thay đổi mặc định của backend. Không dán dấu nháy quanh giá trị. Với connection string, ký tự đặc biệt trong mật khẩu phải được URL-encode.
 
@@ -55,6 +57,8 @@ Nếu đây không phải database mới, hãy sao lưu trước. Migration 002 
 | `APP_ORIGIN` | Domain Vercel chính của app. |
 | `CRON_SECRET` | Cùng secret dài tối thiểu 32 ký tự được dùng cho Cron. |
 | `LEGACY_OWNER_EMAIL` | Chỉ khi database có dữ liệu cũ chưa gán chủ; phải khớp email tài khoản đã xác nhận. |
+| `AUTH_OTP_TTL_SECONDS` | `300` khi Supabase Auth Email OTP expiration được đặt 5 phút. Không đặt giá trị khác nếu template email vẫn ghi hiệu lực 5 phút. |
+| `AUTH_OTP_RESEND_SECONDS` | `60`, đồng bộ với giới hạn gửi mã của Supabase Auth. |
 
 
 ## URL đăng nhập Supabase
@@ -64,6 +68,9 @@ Trong Supabase → **Authentication → URL Configuration**:
 - Đặt Site URL là domain Vercel chính.
 - Thêm domain Vercel và `http://127.0.0.1:8000` vào Redirect URLs nếu dùng local.
 - Sau khi thay cấu hình Auth hoặc Environment Variables, thử lại bằng deployment mới.
+- Bật xác minh email (Confirm email), đặt Email OTP expiration là 300 giây và cấu hình Confirm signup template theo `SMTP_SETUP.md`.
+
+Chi tiết Custom SMTP, Gmail/provider credentials và mẫu email OTP: [SMTP_SETUP.md](SMTP_SETUP.md). SMTP password chỉ cấu hình trong Supabase Dashboard.
 
 ## File cấu hình khác
 

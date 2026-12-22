@@ -2,6 +2,7 @@
 import json
 import os
 import hmac
+from uuid import uuid4
 from decimal import InvalidOperation
 from urllib.parse import urlsplit
 from flask import Flask, request, Response, send_from_directory, g
@@ -35,7 +36,8 @@ def validate_origin():
             same_host = parsed.scheme in ('http', 'https') and parsed.netloc == request.host and not parsed.path
             if origin.rstrip('/') != allowed and not same_host:
                 return respond({'error': 'Origin không hợp lệ.'}, 403)
-    public_paths=('/api/health','/api/config','/api/auth/register','/api/auth/login','/api/auth/recovery')
+    public_paths=('/api/health','/api/config','/api/auth/register','/api/auth/login','/api/auth/recovery',
+        '/api/auth/verify-otp','/api/auth/resend-otp','/api/auth/refresh')
     if request.path.startswith('/api/') and request.path not in public_paths and request.path != '/api/prices/cron':
         if app.testing:
             g.owner_id=None
@@ -46,12 +48,19 @@ def validate_origin():
             if user is None:
                 return respond({'error':'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.','code':'auth_required'},401)
             g.owner_id=user['id']
+            g.access_token=token
             g.user_email=user.get('email','')
             g.email_verified=user.get('email_verified',False)
             if not g.email_verified:
-                return respond({'error':'HÃ£y xÃ¡c minh email trÆ°á»›c khi dÃ¹ng tÃ i khoáº£n.','code':'email_unverified'},403)
-            with connect(readonly=True) as db:
-                g.profile,g.roles=access.get_access(db,g.owner_id)
+                return respond({'error':'Hãy xác minh email trước khi dùng tài khoản.','code':'email_unverified'},403)
+            try:
+                with connect(readonly=True) as db:
+                    g.profile,g.roles=access.get_access(db,g.owner_id)
+            except access.AuthorizationError as error:
+                if error.code!='profile_required': raise
+                provision_verified_user(user)
+                with connect(readonly=True) as db:
+                    g.profile,g.roles=access.get_access(db,g.owner_id)
             if g.profile['email_verified_at'] is None:
                 with connect() as db:
                     db.execute('UPDATE profiles SET email=%s,email_verified_at=now(),updated_at=now() WHERE user_id=%s AND email_verified_at IS NULL',(g.user_email.lower(),g.owner_id))
@@ -78,9 +87,22 @@ def state():
 def public_app_config():
     try:
         url,key=auth.public_config()
-    except auth.AuthConfigurationError as error:
-        return respond({'error':str(error)},503)
-    return respond({'supabase_url':url,'supabase_anon_key':key,'app_origin':os.environ.get('APP_ORIGIN','').rstrip('/')})
+    except auth.AuthConfigurationError:
+        app.logger.error('Auth configuration unavailable (request %s).',uuid4())
+        return respond({'error':'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.','code':'system_error'},503)
+    ttl,resend,otp_ready=otp_settings()
+    return respond({'auth_enabled':True,'otp_enabled':otp_ready,'otp_ttl_seconds':ttl,'otp_resend_seconds':resend,
+        'app_origin':os.environ.get('APP_ORIGIN','').rstrip('/')})
+
+
+def otp_settings():
+    try:
+        ttl=int(os.environ.get('AUTH_OTP_TTL_SECONDS',''))
+        resend=int(os.environ.get('AUTH_OTP_RESEND_SECONDS','60'))
+    except (TypeError,ValueError):
+        return None,60,False
+    # Confirm signup content and the UI countdown both say exactly five minutes.
+    return ttl,resend,ttl==300 and resend==60
 
 def client_identity():
     forwarded=request.headers.get('X-Forwarded-For','').split(',')[0].strip()
@@ -88,38 +110,101 @@ def client_identity():
 
 @app.post('/api/auth/register')
 def register():
+    if not otp_settings()[2]:
+        raise auth.AuthConfigurationError('OTP expiry must match the Supabase Auth configuration.')
     data=read_data()
     username=access.normalize_username(data.get('username'))
     full_name=str(data.get('full_name') or '').strip()
     email=str(data.get('email') or '').strip().lower()
     password=data.get('password')
-    if not 1<=len(full_name)<=120 or len(email)>320 or '@' not in email: raise ValueError('Kiá»ƒm tra há» tÃªn vÃ  email.')
-    if not isinstance(password,str) or not 8<=len(password)<=256: raise ValueError('Máº­t kháº©u cáº§n cÃ³ 8-256 kÃ½ tá»±.')
-    if password!=data.get('password_confirmation'): raise ValueError('Máº­t kháº©u xÃ¡c nháº­n khÃ´ng khá»›p.')
-    if data.get('terms_accepted') is not True: raise ValueError('Báº¡n cáº§n Ä‘á»“ng Ã½ Ä‘iá»u khoáº£n vÃ  chÃ­nh sÃ¡ch quyá»n riÃªng tÆ°.')
+    if not 1<=len(full_name)<=120 or len(email)>320 or '@' not in email: raise ValueError('Kiểm tra họ tên và email.')
+    if not isinstance(password,str) or not 8<=len(password)<=256: raise ValueError('Mật khẩu cần có 8-256 ký tự.')
+    if password!=data.get('password_confirmation'): raise ValueError('Mật khẩu xác nhận không khớp.')
+    if data.get('terms_accepted') is not True: raise ValueError('Bạn cần đồng ý điều khoản và chính sách quyền riêng tư.')
     terms=os.environ.get('TERMS_VERSION','v1');privacy=os.environ.get('PRIVACY_VERSION','v1')
     with connect() as db:
         access.rate_limit(db,'register_ip',client_identity(),5,3600)
-        if db.execute('SELECT 1 FROM reserved_usernames WHERE username=%s',(username,)).fetchone(): raise ValueError('Username nÃ y khÃ´ng Ä‘Æ°á»£c sá»­ dá»¥ng.')
-        if db.execute('SELECT 1 FROM profiles WHERE lower(username)=lower(%s)',(username,)).fetchone(): raise ValueError('Username nÃ y Ä‘Ã£ Ä‘Æ°á»£c sá»­ dá»¥ng.')
-    redirect=__import__('urllib.parse').parse.urlencode({'redirect_to':os.environ.get('APP_ORIGIN','').rstrip('/')+'/?auth=confirmed'})
-    result=auth.call('signup?'+redirect,payload={'email':email,'password':password,'data':{'full_name':full_name}})
+        if db.execute('SELECT 1 FROM reserved_usernames WHERE username=%s',(username,)).fetchone(): raise ValueError('Username này không được sử dụng.')
+        if db.execute('SELECT 1 FROM profiles WHERE lower(username)=lower(%s)',(username,)).fetchone(): raise ValueError('Username này đã được sử dụng.')
+    result=auth.call('signup',payload={'email':email,'password':password,'data':{
+        'username':username,'full_name':full_name,'terms_accepted':True,
+        'terms_version':terms,'privacy_version':privacy}})
     user=result.get('user') or result
+    if not user.get('id'):
+        raise auth.AuthError('Không thể bắt đầu xác thực email. Vui lòng thử lại.',502)
+    return respond({'ok':True,'otp_required':True,'email':email},202)
+
+
+def provision_verified_user(user):
+    """Idempotently repair a verified Auth user without changing identity or ownership."""
     user_id=user.get('id')
-    if not user_id: raise auth.AuthError('KhÃ´ng táº¡o Ä‘Æ°á»£c tÃ i khoáº£n. HÃ£y thá»­ láº¡i.',502)
-    with connect() as db:
-        db.execute("""INSERT INTO profiles(user_id,username,full_name,terms_accepted_at,terms_version,privacy_version)
-            VALUES(%s,%s,%s,%s,now(),%s,%s) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,username=excluded.username,
-            full_name=excluded.full_name,terms_accepted_at=excluded.terms_accepted_at,
-            terms_version=excluded.terms_version,privacy_version=excluded.privacy_version,updated_at=now()""",
-            (user_id,email,username,full_name,terms,privacy))
-        db.execute("INSERT INTO user_roles(user_id,role) VALUES(%s,'user') ON CONFLICT DO NOTHING",(user_id,))
-    return respond({'ok':True,'email_confirmation_required':not bool(user.get('email_confirmed_at'))},201)
+    email=str(user.get('email') or '').strip().lower()
+    if not user_id or not email:
+        raise auth.AuthError('Không thể hoàn tất tài khoản đã xác thực.',502)
+    metadata=user.get('user_metadata') or {}
+    if not isinstance(metadata,dict): metadata={}
+    try:
+        username=access.normalize_username(metadata.get('username')) if metadata.get('username') else None
+    except ValueError:
+        username=None
+    full_name=str(metadata.get('full_name') or '').strip()[:120] or None
+    accepted=metadata.get('terms_accepted') is True
+    terms_version=str(metadata.get('terms_version') or os.environ.get('TERMS_VERSION','v1')) if accepted else None
+    privacy_version=str(metadata.get('privacy_version') or os.environ.get('PRIVACY_VERSION','v1')) if accepted else None
+    try:
+        with connect() as db:
+            profile=db.execute('SELECT username FROM profiles WHERE user_id=%s',(user_id,)).fetchone()
+            username_to_add=username if profile is None or not profile.get('username') else None
+            if username_to_add:
+                if db.execute('SELECT 1 FROM reserved_usernames WHERE username=%s',(username_to_add,)).fetchone():
+                    raise auth.AuthError('Tên người dùng này không được sử dụng.',409)
+                conflict=db.execute('SELECT 1 FROM profiles WHERE lower(username)=lower(%s) AND user_id<>%s',(username_to_add,user_id)).fetchone()
+                if conflict:
+                    raise auth.AuthError('Tên người dùng này đã được sử dụng. Hãy đăng ký với tên khác.',409)
+            db.execute("""INSERT INTO profiles(user_id,email,username,full_name,terms_accepted_at,terms_version,privacy_version,email_verified_at)
+                VALUES(%s,%s,%s,%s,CASE WHEN %s THEN now() ELSE NULL END,%s,%s,now())
+                ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,
+                    email_verified_at=COALESCE(profiles.email_verified_at,excluded.email_verified_at),
+                    username=COALESCE(profiles.username,excluded.username),
+                    full_name=COALESCE(NULLIF(profiles.full_name,''),excluded.full_name),
+                    terms_accepted_at=COALESCE(profiles.terms_accepted_at,excluded.terms_accepted_at),
+                    terms_version=COALESCE(profiles.terms_version,excluded.terms_version),
+                    privacy_version=COALESCE(profiles.privacy_version,excluded.privacy_version),updated_at=now()""",
+                (user_id,email,username,full_name,accepted,terms_version,privacy_version))
+            # A missing role on a legacy account is repaired as an ordinary user only.
+            db.execute("INSERT INTO user_roles(user_id,role) VALUES(%s,'user') ON CONFLICT DO NOTHING",(user_id,))
+    except psycopg.errors.UniqueViolation:
+        raise auth.AuthError('Tên người dùng này đã được sử dụng. Hãy đăng ký với tên khác.',409) from None
+
+
+@app.post('/api/auth/verify-otp')
+def verify_signup_otp():
+    data=read_data();email=str(data.get('email') or '').strip().lower();token=str(data.get('token') or '').strip()
+    if not email or len(email)>320 or not token.isdigit() or len(token)!=6:
+        raise ValueError('Nhập mã xác thực gồm 6 chữ số.')
+    with connect() as db: access.rate_limit(db,'otp_verify',client_identity()+'|'+email,10,900)
+    result=auth.call('verify',payload={'type':'signup','email':email,'token':token})
+    user=result.get('user') or {}
+    if not (result.get('access_token') and user.get('id') and (user.get('email_confirmed_at') or user.get('confirmed_at'))):
+        raise auth.AuthError('Mã xác thực không đúng hoặc đã hết hạn.',400)
+    provision_verified_user(user)
+    return respond(result)
+
+
+@app.post('/api/auth/resend-otp')
+def resend_signup_otp():
+    data=read_data();email=str(data.get('email') or '').strip().lower()
+    if not email or len(email)>320: raise ValueError('Email không hợp lệ.')
+    _,resend_seconds,ready=otp_settings()
+    if not ready: raise auth.AuthConfigurationError('OTP expiry must match the Supabase Auth configuration.')
+    with connect() as db: access.rate_limit(db,'otp_resend',client_identity()+'|'+email,1,resend_seconds)
+    auth.call('resend',payload={'type':'signup','email':email})
+    return respond({'ok':True,'message':'Nếu có tài khoản đăng ký đang chờ xác thực, mã mới sẽ được gửi.'})
 
 @app.post('/api/auth/login')
 def login():
     data=read_data();identifier=str(data.get('identifier') or '').strip();password=data.get('password')
-    if not identifier or not isinstance(password,str): raise ValueError('Nháº­p email/username vÃ  máº­t kháº©u.')
+    if not identifier or not isinstance(password,str): raise ValueError('Nhập email/username và mật khẩu.')
     with connect() as db:
         access.rate_limit(db,'login_ip',client_identity(),10,900)
         email=identifier.lower()
@@ -131,17 +216,41 @@ def login():
     try:
         result=auth.call('token?grant_type=password',payload={'email':email,'password':password})
     except auth.AuthError:
-        raise auth.AuthError('Email/username hoáº·c máº­t kháº©u chÆ°a Ä‘Ãºng.',401) from None
+        raise auth.AuthError('Email/username hoặc mật khẩu chưa đúng.',401) from None
+    user=result.get('user') or {}
+    if not (user.get('email_confirmed_at') or user.get('confirmed_at')):
+        raise auth.AuthError('Email chưa được xác thực. Hãy xác thực email trước khi đăng nhập.',403)
+    provision_verified_user(user)
     return respond(result)
+
+
+@app.post('/api/auth/refresh')
+def refresh_auth_session():
+    data=read_data();refresh_token=str(data.get('refresh_token') or '').strip()
+    if not refresh_token: raise ValueError('Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.')
+    return respond(auth.call('token?grant_type=refresh_token',payload={'refresh_token':refresh_token}))
 
 @app.post('/api/auth/recovery')
 def recovery_request():
     data=read_data();email=str(data.get('email') or '').strip().lower()
-    if not email or len(email)>320: raise ValueError('Email khÃ´ng há»£p lá»‡.')
+    if not email or len(email)>320: raise ValueError('Email không hợp lệ.')
     with connect() as db: access.rate_limit(db,'recovery_ip',client_identity(),5,3600)
     origin=os.environ.get('APP_ORIGIN','').rstrip('/')
     auth.call('recover?'+__import__('urllib.parse').parse.urlencode({'redirect_to':origin+'/?auth=recovery'}),payload={'email':email})
-    return respond({'ok':True,'message':'Náº¿u tÃ i khoáº£n tá»“n táº¡i, email khÃ´i phá»¥c sáº½ Ä‘Æ°á»£c gá»­i.'})
+    return respond({'ok':True,'message':'Nếu tài khoản tồn tại, email khôi phục sẽ được gửi.'})
+
+
+@app.put('/api/auth/password')
+def update_password():
+    data=read_data();password=data.get('password')
+    if not isinstance(password,str) or not 8<=len(password)<=256: raise ValueError('Mật khẩu cần có 8-256 ký tự.')
+    return respond({'ok':True,'user':auth.call('user',method='PUT',payload={'password':password},token=g.access_token)})
+
+
+@app.post('/api/auth/logout')
+def logout():
+    auth.call('logout',method='POST',token=g.access_token)
+    return respond({'ok':True})
 
 @app.get('/api/me')
 def me():
@@ -150,9 +259,9 @@ def me():
 @app.patch('/api/me/profile')
 def update_profile():
     data=read_data();name=str(data.get('full_name') or '').strip();username=access.normalize_username(data.get('username'))
-    if not 1<=len(name)<=120: raise ValueError('Há» tÃªn cáº§n tá»« 1 Ä‘áº¿n 120 kÃ½ tá»±.')
+    if not 1<=len(name)<=120: raise ValueError('Họ tên cần từ 1 đến 120 ký tự.')
     with connect() as db:
-        if db.execute('SELECT 1 FROM reserved_usernames WHERE username=%s',(username,)).fetchone(): raise ValueError('Username nÃ y khÃ´ng Ä‘Æ°á»£c sá»­ dá»¥ng.')
+        if db.execute('SELECT 1 FROM reserved_usernames WHERE username=%s',(username,)).fetchone(): raise ValueError('Username này không được sử dụng.')
         db.execute('UPDATE profiles SET username=%s,full_name=%s,updated_at=now() WHERE user_id=%s',(username,name,g.owner_id))
     with connect(readonly=True) as db: profile,roles=access.get_access(db,g.owner_id)
     return respond({'profile':access.public_profile(profile,roles)})
@@ -185,7 +294,7 @@ def admin_user(user_id):
     with connect() as db:
         admin_gate(db)
         row=db.execute('SELECT user_id,email,email_verified_at,username,full_name,status,created_at,updated_at FROM profiles WHERE user_id=%s',(user_id,)).fetchone()
-        if row is None: return respond({'error':'KhÃ´ng tÃ¬m tháº¥y tÃ i khoáº£n.'},404)
+        if row is None: return respond({'error':'Không tìm thấy tài khoản.'},404)
         access.audit(db,g.owner_id,'user.profile_view','user',user_id,{'section':'profile'})
         row['roles']=[r['role'] for r in db.execute('SELECT role FROM user_roles WHERE user_id=%s',(user_id,))]
         return respond(row)
@@ -212,10 +321,10 @@ def admin_lock_user(user_id):
     with connect() as db:
         admin_gate(db)
         target=db.execute('SELECT status FROM profiles WHERE user_id=%s FOR UPDATE',(user_id,)).fetchone()
-        if target is None: return respond({'error':'KhÃ´ng tÃ¬m tháº¥y tÃ i khoáº£n.'},404)
+        if target is None: return respond({'error':'Không tìm thấy tài khoản.'},404)
         if db.execute("SELECT 1 FROM user_roles WHERE user_id=%s AND role='admin'",(user_id,)).fetchone():
             admins=db.execute("SELECT count(*) AS n FROM user_roles r JOIN profiles p ON p.user_id=r.user_id WHERE r.role='admin' AND p.status='active'").fetchone()['n']
-            if admins<=1: raise ValueError('KhÃ´ng thá»ƒ khÃ³a Admin cuá»‘i cÃ¹ng.')
+            if admins<=1: raise ValueError('Không thể khóa Admin cuối cùng.')
         db.execute("UPDATE profiles SET status='locked',updated_at=now() WHERE user_id=%s",(user_id,))
         access.audit(db,g.owner_id,'user.lock','user',user_id)
     auth.service_call('users/'+user_id+'/logout',method='POST')
@@ -234,7 +343,7 @@ def admin_password_reset(user_id):
     with connect() as db:
         admin_gate(db)
         row=db.execute('SELECT email FROM profiles WHERE user_id=%s',(user_id,)).fetchone()
-        if row is None: return respond({'error':'KhÃ´ng tÃ¬m tháº¥y tÃ i khoáº£n.'},404)
+        if row is None: return respond({'error':'Không tìm thấy tài khoản.'},404)
         access.audit(db,g.owner_id,'user.password_reset_requested','user',user_id)
     auth.call('recover?'+__import__('urllib.parse').parse.urlencode({'redirect_to':os.environ.get('APP_ORIGIN','').rstrip('/')+'/?auth=recovery'}),payload={'email':row['email']})
     return respond({'ok':True})
@@ -302,11 +411,15 @@ def sample():
 
 @app.errorhandler(auth.AuthConfigurationError)
 def auth_configuration_error(error):
-    return respond({'error':str(error),'code':'auth_configuration'},503)
+    request_id=str(uuid4());app.logger.error('Auth configuration failure (request %s).',request_id)
+    return respond({'error':'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.','code':'system_error','request_id':request_id},503)
 
 @app.errorhandler(auth.AuthError)
 def auth_error(error):
-    return respond({'error':str(error)},error.status)
+    request_id=str(uuid4())
+    if error.status>=500:
+        app.logger.error('Supabase Auth operation failed (status=%s, request=%s).',error.status,request_id)
+    return respond({'error':str(error),'request_id':request_id},error.status)
 
 @app.get('/')
 def home():
@@ -327,15 +440,15 @@ for exception in (ValueError, KeyError, TypeError, OverflowError, InvalidOperati
 
 @app.errorhandler(ConfigurationError)
 def configuration_error(error):
-    code, message = database_problem(error)
-    return respond({'error': message, 'code': code}, 503)
+    request_id=str(uuid4());app.logger.error('Database configuration failure (request %s).',request_id)
+    return respond({'error':'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.','code':'system_error','request_id':request_id},503)
 
 @app.errorhandler(psycopg.Error)
 def database_error(error):
     # Never include a DSN, SQL parameters, or PostgreSQL error details in responses/logs.
-    app.logger.error('Database operation failed (%s).', type(error).__name__)
     code, message = database_problem(error)
-    return respond({'error':message, 'code':code}, 500 if code == 'database_operation' else 503)
+    request_id=str(uuid4());app.logger.error('Database request failed (code=%s, sqlstate=%s, request=%s).',code,error.sqlstate,request_id)
+    return respond({'error':'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.','code':code,'request_id':request_id}, 500 if code == 'database_operation' else 503)
 
 @app.errorhandler(HTTPException)
 def http_error(error):

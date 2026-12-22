@@ -11,8 +11,10 @@ class DatabaseConfigurationTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             response=app.test_client().get('/api/health')
         self.assertEqual(response.status_code,503)
-        self.assertEqual(response.get_json()['code'],'database_configuration')
-        self.assertIn('Redeploy',response.get_json()['error'])
+        self.assertEqual(response.get_json()['code'],'system_error')
+        self.assertEqual(response.get_json()['error'],'Hệ thống đang gặp sự cố. Vui lòng thử lại sau.')
+        self.assertTrue(response.get_json()['request_id'])
+        self.assertNotIn('DATABASE_URL',response.get_data(as_text=True))
 
     def test_health_is_not_ready_when_database_schema_is_incomplete(self):
         with patch('app.check_database',return_value={'ok':False,'database':'not_ready','missing_migrations':['004_user_profiles_roles_audit'],'missing_tables':['profiles']}):

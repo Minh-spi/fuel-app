@@ -47,6 +47,12 @@ CREATE TABLE user_roles (
 );
 CREATE INDEX user_roles_role ON user_roles(role, user_id);
 
+-- Preserve legacy Auth identities and give each an ordinary user role.
+-- This never grants admin and keeps the original Auth UUID as the profile key.
+INSERT INTO user_roles(user_id,role)
+SELECT user_id,'user' FROM profiles
+ON CONFLICT(user_id,role) DO NOTHING;
+
 CREATE TABLE audit_logs (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     actor_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,

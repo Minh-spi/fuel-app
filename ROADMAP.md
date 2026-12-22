@@ -1,6 +1,6 @@
 # Kế hoạch nâng cấp
 
-Cập nhật 14/10/2026. Trạng thái ghi theo code trong repo; phần cần cấu hình trên Supabase/Vercel hoặc xác nhận với dữ liệu thật được ghi riêng bên dưới.
+Cập nhật 22/12/2026. Trạng thái ghi theo code trong repo; phần cần cấu hình trên Supabase/Vercel hoặc xác nhận với dữ liệu thật được ghi riêng bên dưới.
 
 ## Nhận diện ODO tự động tốt hơn — Đã triển khai
 
@@ -42,7 +42,7 @@ Cập nhật 14/10/2026. Trạng thái ghi theo code trong repo; phần cần c�
 ## Điều kiện hoàn tất vận hành
 
 - Cấu hình `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DATABASE_URL`, `APP_ORIGIN`, `CRON_SECRET` và `LEGACY_OWNER_EMAIL` (nếu có dữ liệu cũ) trên Vercel; đặt URL chuyển hướng Auth đúng domain.
-- Chạy migrations 001–003 trên Supabase và kiểm tra `/api/health` trả `database: ready`.
+- Chạy migrations 001–004 trên Supabase và kiểm tra `/api/health` trả `database: ready`.
 - Thiết lập backup tự động/khôi phục thử trước khi coi việc bảo toàn dữ liệu là hoàn tất.
 
 ## Cải thiện đăng nhập, đăng ký và email xác thực
@@ -51,6 +51,14 @@ Cập nhật 14/10/2026. Trạng thái ghi theo code trong repo; phần cần c�
 - Thiết kế lại email xác nhận tài khoản cho rõ ràng, đồng bộ với giao diện app; kiểm tra link hoạt động trên điện thoại và máy tính.
 - Sau khi xác nhận email, hiển thị trang báo thành công/lỗi và hướng dẫn đăng nhập.
 - Hoàn thiện email khôi phục mật khẩu và trang đặt lại mật khẩu: link mở đúng app, hiện form mật khẩu mới, xử lý link hết hạn và báo kết quả rõ ràng.
+
+### Cập nhật triển khai OTP đăng ký
+
+- **Đã triển khai trong source:** đăng ký qua Flask → Supabase Auth signup; nhập mã 6 chữ số, xác minh qua Supabase `/verify`; gửi lại qua `/resend`; giao diện che email, nhập/paste 6 ô, đếm thời hạn cấu hình, chờ gửi lại; tạo `profiles` và role `user` theo cách idempotent sau xác minh.
+- **Đã sửa:** đăng nhập username/email qua backend; sửa INSERT profile; backend tự vá profile/role bị thiếu sau đăng nhập đã xác minh; browser không gọi Supabase Auth trực tiếp; lỗi hạ tầng trả thông báo chung và log request ID/SQLSTATE.
+- **Đang chờ cấu hình/vận hành:** production cần migration 004; cần bật email confirmation, đặt OTP 300 giây, cấu hình SMTP/template và đặt `AUTH_OTP_TTL_SECONDS=300`, `AUTH_OTP_RESEND_SECONDS=60` trên môi trường chạy.
+- **Chưa xác minh thực tế:** gửi nhận email, OTP đúng/sai/hết hạn trên Supabase production; không gửi email thật trong lúc kiểm thử local.
+- **Kiểm thử code:** unit tests dùng mock Supabase Auth/DB; đây không thay thế kiểm thử luồng email trên project Supabase tách biệt.
 
 ## Lịch sử giá xăng trong app
 
@@ -76,15 +84,15 @@ Các mục chi tiết phía trên vẫn được giữ làm backlog nguồn. Dan
 - **Công việc:** phục hồi coverage an toàn cho tạo/sửa/xóa log, ODO baseline/thứ tự, snapshot giá, quyền sở hữu và migrations; kiểm tra form sửa ODO decimal; thêm kiểm tra API/schema và luồng Auth/email trong môi trường tách biệt; kiểm chứng cron và lỗi DB.
 - **Dependencies:** Phase 0; cần một môi trường test được cô lập hoặc test double đáng tin cậy, không trỏ tới DB app.
 - **Acceptance criteria:** test không thể ghi production; migration test chứng minh giữ dữ liệu; user A không đọc/sửa dữ liệu user B; luồng thêm/sửa/xóa và ODO có regression tests; login/confirmation/recovery có kết quả rõ.
-- **Trạng thái:** chưa bắt đầu; hiện chỉ có 18 unit tests không kết nối PostgreSQL.
+- **Trạng thái:** đang tiến hành; hiện có 33 unit tests, gồm test Auth/OTP dùng mock. Chưa có PostgreSQL integration tests an toàn hoặc test email thật.
 
-### Phase 2 — Authentication, Authorization & Admin — Thiết kế chờ xác nhận — P1
+### Phase 2 — Authentication, Authorization & Admin — Auth cơ bản + OTP đã triển khai ở source; vận hành chờ cấu hình — P1
 
-- **Mục tiêu:** hoàn thiện Auth, profile, username, Google OAuth và an toàn phân quyền; ưu tiên trước Analytics.
-- **Công việc:** theo AUTH_DESIGN.md: đăng ký có consent, login email/username, callback/email recovery, profiles/roles/audit, account lock, admin read-only và bootstrap admin có xác nhận.
-- **Dependencies:** Phase 1; xác nhận UUID Admin, chính sách consent/verification, username, quyền riêng tư và cấu hình Google/Supabase.
-- **Acceptance criteria:** giữ Auth UUID và ownership hiện có; User/Admin permission matrix được test; không cấp quyền từ client; khóa tài khoản chặn API; thao tác admin/đọc PII được audit; email/OAuth flow qua test desktop/mobile.
-- **Trạng thái:** tài liệu thiết kế đã có; chờ quyết định sản phẩm và chưa triển khai.
+- **Mục tiêu:** giữ identity/ownership ổn định, hoàn thiện đăng ký xác minh email, quyền truy cập và quản trị trước Analytics.
+- **Công việc:** OTP signup Supabase, email/username login, session/recovery; đồng bộ profile/role cho tài khoản cũ; xác minh cấu hình production; hoàn thiện Google OAuth, UI/admin read-only và audit theo AUTH_DESIGN.md.
+- **Dependencies:** migration 004 được chủ database phê duyệt và áp dụng; cấu hình SMTP/Confirm email/OTP; môi trường test Supabase tách biệt cho gửi email.
+- **Acceptance criteria:** giữ Auth UUID và ownership; OTP một lần, rate limit server, không tự tạo account khi login; user/admin permission matrix được test; không cấp quyền từ client; email/OAuth qua desktop/mobile; production `/api/health` sẵn sàng.
+- **Trạng thái:** code OTP và route Auth cơ bản đã có; migration 004 và SMTP chưa áp dụng/cấu hình production; Google OAuth/admin UX còn công việc.
 
 ### Phase 3 — Refactoring & Maintainability — Chưa bắt đầu — P2
 

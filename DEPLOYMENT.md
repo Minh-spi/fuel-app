@@ -12,17 +12,18 @@ Migration 002 thay đổi tên bảng/cột và ID; phải nâng cấp backend/f
 
 Nếu có lỗi sau cutover, không chỉ rollback deployment về code cũ: schema mới không tương thích code cũ. Cần khôi phục schema/dữ liệu từ backup trong cửa sổ bảo trì, giữ mọi dữ liệu mới phát sinh để đối chiếu. Không drop bảng production để thử lại.
 
-## Migration đăng nhập và đồng bộ giá
+## Migration ownership, Auth và OTP
 
-Code mới cần migration `003_ownership_and_sync` sau 001/002. Migration này thêm owner cho xe/giá nhập tay và nhật ký đồng bộ; không xóa log, giá hoặc snapshot cũ.
+Code hiện tại cần migrations 001–004. Migration 003 thêm owner cho xe/giá nhập tay và nhật ký đồng bộ. Migration 004 tạo profile/role, rate limit và audit tables; backfill profile cùng role user cho Auth UUID hiện có. Không đổi UUID, ownership xe/log hoặc snapshot giá.
 
-1. Sao lưu Supabase/PostgreSQL và lên lịch bảo trì ngắn vì app cũ chưa yêu cầu đăng nhập. Cập nhật Env Vars Supabase Auth và URL allowlist trước khi deploy.
-2. Chạy `.venv\Scripts\python.exe scripts/migrate.py`, rồi `.venv\Scripts\python.exe scripts/create_runtime_role.py` và `.venv\Scripts\python.exe scripts/check_database.py`.
-3. Deploy code mới. Đăng ký/xác nhận email tài khoản đầu tiên ngay sau deploy; xe, log và giá nhập tay chưa có owner sẽ được gán cho tài khoản này một lần. Các tài khoản tiếp theo chỉ xem dữ liệu của họ.
+1. Sao lưu Supabase/PostgreSQL và xác minh đúng project/role trước khi chạy migration. Không chạy trên production nếu chưa được chủ database cho phép.
+2. Chạy `.venv\Scripts\python.exe scripts/migrate.py`, rồi `.venv\Scripts\python.exe scripts/check_database.py`; check phải báo `ok: true`, có migration 004 và runtime `fuel_runtime`.
+3. Cấu hình Confirm email, OTP expiration 300 giây, Custom SMTP/template và hai biến `AUTH_OTP_TTL_SECONDS=300`, `AUTH_OTP_RESEND_SECONDS=60` theo [SMTP_SETUP.md](SMTP_SETUP.md).
+4. Deploy code, rồi thử đăng ký OTP bằng email do bạn kiểm soát. Kiểm tra email đã xác minh mới đăng nhập được; xe/log cũ vẫn gắn với Auth UUID/ownership hiện tại.
 
 Trước lần đăng nhập đầu tiên, đặt LEGACY_OWNER_EMAIL trên Vercel bằng đúng email sẽ sở hữu dữ liệu cũ; tài khoản phải xác nhận email. Nếu để trống, ứng dụng sẽ từ chối gán dữ liệu cũ để tránh tài khoản đăng ký trước nhận nhầm dữ liệu.
-4. Đặt `CRON_SECRET` ngẫu nhiên dài tối thiểu 32 ký tự trong Vercel rồi redeploy. Cron chạy production hàng ngày theo lịch 10:30 UTC (17:30 giờ Việt Nam). Trên Hobby, Vercel có thể gọi vào bất kỳ phút nào trong giờ đó; khóa database chặn lần gọi trùng trong cùng ngày.
-5. Kiểm tra đăng nhập, tạo/sửa/xóa xe và log, đăng xuất/đăng nhập tài khoản khác, giá thủ công và `/api/health`. Kiểm tra lịch sử chạy tại Vercel → Cron Jobs/Logs.
+5. Đặt `CRON_SECRET` ngẫu nhiên dài tối thiểu 32 ký tự trong Vercel rồi redeploy. Cron chạy production hàng ngày theo lịch 10:30 UTC (17:30 giờ Việt Nam). Trên Hobby, Vercel có thể gọi vào bất kỳ phút nào trong giờ đó; khóa database chặn lần gọi trùng trong cùng ngày.
+6. Kiểm tra đăng nhập, tạo/sửa/xóa xe và log, đăng xuất/đăng nhập, giá thủ công và `/api/health`. Kiểm tra lịch sử chạy tại Vercel → Cron Jobs/Logs.
 
 Giữ phiên bản database giữa các lần deploy. Vercel chỉ thay code/function; không chạy `DROP`, `TRUNCATE` hay reset schema khi cập nhật. Export JSON hiện có thể dùng làm bản sao dữ liệu tài khoản; khôi phục toàn bộ phải dùng backup PostgreSQL/Supabase.
 

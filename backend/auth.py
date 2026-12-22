@@ -47,10 +47,15 @@ def call(path, *, method='GET', payload=None, token=None):
         except Exception:
             details = {}
         code = error.code
+        detail_text = ' '.join(str(details.get(key, '')) for key in ('msg', 'message', 'error_description', 'error')).lower()
         if code in (401, 403):
             message = 'Email hoặc mật khẩu chưa đúng, hoặc phiên đăng nhập đã hết hạn.'
         elif code == 429:
             message = 'Thử đăng nhập quá nhiều lần. Hãy chờ rồi thử lại.'
+        elif 'not confirmed' in detail_text or 'email_not_confirmed' in detail_text:
+            message = 'Email chưa được xác thực. Hãy xác thực email trước khi đăng nhập.'
+        elif 'expired' in detail_text or 'invalid token' in detail_text or 'invalid otp' in detail_text:
+            message = 'Mã xác thực không đúng hoặc đã hết hạn.'
         elif 'already registered' in str(details).lower():
             message = 'Email này đã có tài khoản. Hãy đăng nhập.'
         elif 'password' in str(details).lower():
@@ -77,7 +82,9 @@ def current_user(token):
     if not user_id:
         return None
     return {'id': user_id, 'email': result.get('email', ''),
-        'email_verified': bool(result.get('email_confirmed_at') or result.get('confirmed_at'))}
+        'email_verified': bool(result.get('email_confirmed_at') or result.get('confirmed_at')),
+        'email_confirmed_at':result.get('email_confirmed_at') or result.get('confirmed_at'),
+        'user_metadata':result.get('user_metadata') or {}}
 
 
 def service_call(path, *, method='GET', payload=None):
@@ -85,7 +92,7 @@ def service_call(path, *, method='GET', payload=None):
     url = os.environ.get('SUPABASE_URL', '').strip().rstrip('/')
     key = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '').strip()
     if not url.startswith('https://') or not key:
-        raise AuthConfigurationError('ChÆ°a cáº¥u hÃ¬nh Supabase Admin API phÃ­a server.')
+        raise AuthConfigurationError('Chưa cấu hình Supabase Admin API phía server.')
     body = None if payload is None else json.dumps(payload, separators=(',', ':')).encode()
     headers = {'apikey': key, 'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}
     if body is not None: headers['Content-Type'] = 'application/json'
@@ -93,13 +100,13 @@ def service_call(path, *, method='GET', payload=None):
     try:
         with urlopen(req, timeout=8) as response:
             content=response.read(512001)
-            if len(content)>512000: raise AuthError('Pháº£n há»“i quáº£n trá»‹ Supabase quÃ¡ lá»›n.',502)
+            if len(content)>512000: raise AuthError('Phản hồi quản trị Supabase quá lớn.',502)
             return json.loads(content) if content else {}
     except HTTPError as error:
-        if error.code == 429: raise AuthError('Thao tÃ¡c Ä‘ang quáº£i; vui lÃ²ng thá»­ láº¡i sau.',429) from None
-        raise AuthError('Supabase Admin API chÆ°a xá»­ lÃ½ Ä‘Æ°á»£c yÃªu cáº§u.',502) from None
+        if error.code == 429: raise AuthError('Thao tác đang quải; vui lòng thử lại sau.',429) from None
+        raise AuthError('Supabase Admin API chưa xử lý được yêu cầu.',502) from None
     except (URLError, TimeoutError, OSError):
-        raise AuthError('KhÃ´ng káº¿t ná»‘i Ä‘Æ°á»£c Supabase Admin API.',503) from None
+        raise AuthError('Không kết nối được Supabase Admin API.',503) from None
 
 
 def send_password_reset(email, redirect_to):

@@ -15,7 +15,7 @@ class AuthorizationError(ValueError):
 def normalize_username(value):
     username=str(value or '').strip().lower()
     if not USERNAME_RE.fullmatch(username):
-        raise ValueError('Username cáº§n tá»« 4-30 kÃ½ tá»±: chá»¯ a-z, sá»‘, dáº¥u cháº¥m hoáº·c gáº¡ch dÆ°á»›i.')
+        raise ValueError('Username cần từ 4-30 ký tự: chữ a-z, số, dấu chấm hoặc gạch dưới.')
     return username
 
 def rate_limit(db, scope, identity, limit, seconds):
@@ -28,21 +28,21 @@ def rate_limit(db, scope, identity, limit, seconds):
         expires_at=CASE WHEN auth_rate_limits.expires_at<=now() THEN now()+(%s * interval '1 second') ELSE auth_rate_limits.expires_at END
         RETURNING request_count""",(digest,seconds,seconds)).fetchone()
     if row['request_count']>limit:
-        raise AuthorizationError('Báº¡n thao tÃ¡c quÃ¡ nhiá»u láº§n. HÃ£y chá» rá»“i thá»­ láº¡i.',429,'rate_limited')
+        raise AuthorizationError('Bạn thao tác quá nhiều lần. Hãy chờ rồi thử lại.',429,'rate_limited')
 
 def get_access(db, user_id):
     row=db.execute('SELECT user_id,username,full_name,status,terms_accepted_at,terms_version,privacy_version FROM profiles WHERE user_id=%s',(user_id,)).fetchone()
     if row is None:
-        raise AuthorizationError('Há»“ sÆ¡ tÃ i khoáº£n chÆ°a sáºµn sÃ ng.',403,'profile_required')
+        raise AuthorizationError('Hồ sơ tài khoản chưa sẵn sàng.',403,'profile_required')
     if row['status']!='active':
-        raise AuthorizationError('TÃ i khoáº£n Ä‘ang bá»‹ khÃ³a.',403,'account_locked')
+        raise AuthorizationError('Tài khoản đang bị khóa.',403,'account_locked')
     roles=[r['role'] for r in db.execute('SELECT role FROM user_roles WHERE user_id=%s',(user_id,))]
     return row,roles or ['user']
 
 def require_admin(db, user_id):
     profile,roles=get_access(db,user_id)
     if 'admin' not in roles:
-        raise AuthorizationError('KhÃ´ng Ä‘Æ°á»£c phÃ©p.',403,'admin_required')
+        raise AuthorizationError('Không được phép.',403,'admin_required')
     return profile
 
 def audit(db, actor, action, target_type, target_id=None, metadata=None, request_id=None):
