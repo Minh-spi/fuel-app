@@ -56,6 +56,7 @@ class AuthEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code,202)
         self.assertEqual(response.get_json()['email'],'owner@example.com')
         self.assertEqual(call.call_args.args[0],'signup')
+        self.assertEqual(call.call_args.kwargs['method'],'POST')
         self.assertEqual(call.call_args.kwargs['payload']['data']['username'],'fuel_user')
         self.assertFalse(any('INSERT INTO profiles' in sql for sql,_ in self.db.statements))
 
@@ -85,6 +86,7 @@ class AuthEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.get_json()['access_token'],'access')
         self.assertEqual(call.call_args.args[0],'verify')
+        self.assertEqual(call.call_args.kwargs['method'],'POST')
         self.assertEqual(call.call_args.kwargs['payload'],{'type':'signup','email':'owner@example.com','token':'123456'})
         profile_sql=next(sql for sql,_ in self.db.statements if 'INSERT INTO profiles' in sql)
         self.assertIn('user_id,email,username,full_name,terms_accepted_at,terms_version,privacy_version,email_verified_at',profile_sql)
@@ -106,6 +108,7 @@ class AuthEndpointTests(unittest.TestCase):
             response=self.client.post('/api/auth/login',json={'identifier':'owner@example.com','password':'correct-horse'})
         self.assertEqual(response.status_code,200)
         self.assertEqual(call.call_args.args[0],'token?grant_type=password')
+        self.assertEqual(call.call_args.kwargs['method'],'POST')
         self.assertTrue(any('INSERT INTO profiles' in sql for sql,_ in self.db.statements))
         self.assertTrue(any('INSERT INTO user_roles' in sql for sql,_ in self.db.statements))
 
@@ -114,6 +117,7 @@ class AuthEndpointTests(unittest.TestCase):
             response=self.client.post('/api/auth/login',json={'identifier':'owner@example.com','password':'wrong-pass'})
         self.assertEqual(response.status_code,401)
         self.assertEqual(call.call_args.args[0],'token?grant_type=password')
+        self.assertEqual(call.call_args.kwargs['method'],'POST')
         self.assertFalse(any('INSERT INTO profiles' in sql for sql,_ in self.db.statements))
 
     def test_unverified_password_login_is_rejected(self):
@@ -130,6 +134,7 @@ class AuthEndpointTests(unittest.TestCase):
             response=self.client.post('/api/auth/resend-otp',json={'email':'owner@example.com'})
         self.assertEqual(response.status_code,200)
         self.assertEqual(call.call_args.args[0],'resend')
+        self.assertEqual(call.call_args.kwargs['method'],'POST')
         self.assertEqual(call.call_args.kwargs['payload'],{'type':'signup','email':'owner@example.com'})
         rate_limit.assert_called_once()
 
@@ -139,6 +144,23 @@ class AuthEndpointTests(unittest.TestCase):
             response=self.client.post('/api/auth/refresh',json={'refresh_token':'old-refresh'})
         self.assertEqual(response.status_code,200)
         self.assertEqual(call.call_args.args[0],'token?grant_type=refresh_token')
+        self.assertEqual(call.call_args.kwargs['method'],'POST')
+
+    def test_recovery_request_uses_post(self):
+        with patch('app.auth.call',return_value={}) as call, patch('app.access.rate_limit'):
+            response=self.client.post('/api/auth/recovery',json={'email':'owner@example.com'})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(call.call_args.args[0].split('?',1)[0],'recover')
+        self.assertEqual(call.call_args.kwargs['method'],'POST')
+
+    def test_password_update_uses_put_after_authenticated_user_lookup(self):
+        with patch('backend.auth.current_user',return_value={**self.user,'email_verified':True}), \
+             patch('backend.authorization.get_access',return_value=({'email_verified_at':self.user['email_confirmed_at']},['user'])), \
+             patch('app.auth.call',return_value={'id':self.user['id']}) as call:
+            response=self.client.put('/api/auth/password',headers={'Authorization':'Bearer user-access'},json={'password':'new-password'})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(call.call_args.args[0],'user')
+        self.assertEqual(call.call_args.kwargs['method'],'PUT')
 
     def test_logout_uses_authenticated_backend_endpoint(self):
         with patch('backend.auth.current_user',return_value={**self.user,'email_verified':True}), \
@@ -147,6 +169,7 @@ class AuthEndpointTests(unittest.TestCase):
             response=self.client.post('/api/auth/logout',headers={'Authorization':'Bearer user-access'},json={})
         self.assertEqual(response.status_code,200)
         self.assertEqual(call.call_args.args[0],'logout')
+        self.assertEqual(call.call_args.kwargs['method'],'POST')
 
 
 if __name__=='__main__':

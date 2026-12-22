@@ -42,7 +42,7 @@ Cập nhật 22/12/2026. Trạng thái ghi theo code trong repo; phần cần c�
 ## Điều kiện hoàn tất vận hành
 
 - Cấu hình `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `DATABASE_URL`, `APP_ORIGIN`, `CRON_SECRET` và `LEGACY_OWNER_EMAIL` (nếu có dữ liệu cũ) trên Vercel; đặt URL chuyển hướng Auth đúng domain.
-- Chạy migrations 001–004 trên Supabase và kiểm tra `/api/health` trả `database: ready`.
+- Run migrations 001-004 on the confirmed new Supabase project and verify `/api/health` reports `database: ready`; setup requires `--project-ref` to prevent targeting the wrong project.
 - Thiết lập backup tự động/khôi phục thử trước khi coi việc bảo toàn dữ liệu là hoàn tất.
 
 ## Cải thiện đăng nhập, đăng ký và email xác thực
@@ -150,3 +150,8 @@ Backlog OCR chưa triển khai:
 - **Dependencies:** các luồng P1 ổn định; email/Auth và data integrity đã xác nhận.
 - **Acceptance criteria:** kịch bản và tiêu chí hoàn thành được ghi; phản hồi không lộ dữ liệu cá nhân; thay đổi UI có mục tiêu và được kiểm tra lại trên mobile.
 - **Trạng thái:** chưa bắt đầu.
+
+## Supabase database setup
+
+- **Source completed:** removed invalid reserved seed `api`; setup validates `--project-ref` against Auth/admin/runtime URLs before connecting; runtime grants cover migration 004 tables; `.env.example` is tracked without secrets.
+- **PostgreSQL check pending:** no PostgreSQL client/server or Docker is available here. Run setup/readiness only after configuring the new project; do not use the old project.

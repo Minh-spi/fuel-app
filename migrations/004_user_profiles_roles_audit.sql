@@ -35,7 +35,7 @@ CREATE TABLE reserved_usernames (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 INSERT INTO reserved_usernames(username) VALUES
- ('admin'),('administrator'),('api'),('auth'),('fuel'),('help'),('login'),('logout'),
+ ('admin'),('administrator'),('auth'),('fuel'),('help'),('login'),('logout'),
  ('null'),('root'),('security'),('settings'),('signup'),('support'),('system'),('user'),('users');
 
 CREATE TABLE user_roles (

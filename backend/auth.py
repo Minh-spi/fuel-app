@@ -1,11 +1,14 @@
 """Small Supabase Auth REST client. Never logs tokens, passwords, or responses."""
 import json
+import logging
 import os
 import re
 import hashlib
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+
+logger = logging.getLogger(__name__)
 
 
 class AuthConfigurationError(RuntimeError):
@@ -26,8 +29,25 @@ def public_config():
     return url, key
 
 
-def call(path, *, method='GET', payload=None, token=None):
+def _safe_endpoint(path, *, admin=False):
+    endpoint = path.split('?', 1)[0].strip('/')
+    if admin:
+        endpoint = 'admin/' + endpoint
+        endpoint = re.sub(r'^(admin/users)/[^/]+(/logout)$', r'\1/:user_id\2', endpoint)
+    return '/auth/v1/' + endpoint
+
+
+def _safe_error_code(details):
+    for key in ('code', 'error_code'):
+        value = details.get(key) if isinstance(details, dict) else None
+        if isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', value):
+            return value
+    return 'http_error'
+
+
+def call(path, *, method, payload=None, token=None):
     url, key = public_config()
+    endpoint = _safe_endpoint(path)
     body = None if payload is None else json.dumps(payload, separators=(',', ':')).encode()
     headers = {'apikey': key, 'Accept': 'application/json'}
     if body is not None:
@@ -39,7 +59,9 @@ def call(path, *, method='GET', payload=None, token=None):
         with urlopen(request, timeout=8) as response:
             content = response.read(128_001)
             if len(content) > 128_000:
+                logger.warning('Supabase Auth request method=%s endpoint=%s status=%s error_code=response_too_large', method, endpoint, response.status)
                 raise AuthError('Phản hồi đăng nhập quá lớn.', 502)
+            logger.info('Supabase Auth request method=%s endpoint=%s status=%s', method, endpoint, response.status)
             return json.loads(content) if content else {}
     except HTTPError as error:
         try:
@@ -47,6 +69,8 @@ def call(path, *, method='GET', payload=None, token=None):
         except Exception:
             details = {}
         code = error.code
+        safe_code = _safe_error_code(details)
+        logger.warning('Supabase Auth request method=%s endpoint=%s status=%s error_code=%s', method, endpoint, code, safe_code)
         detail_text = ' '.join(str(details.get(key, '')) for key in ('msg', 'message', 'error_description', 'error')).lower()
         if code in (401, 403):
             message = 'Email hoặc mật khẩu chưa đúng, hoặc phiên đăng nhập đã hết hạn.'
@@ -64,8 +88,12 @@ def call(path, *, method='GET', payload=None, token=None):
             message = 'Supabase Auth chưa xử lý được yêu cầu. Kiểm tra cấu hình Auth và thử lại.'
         raise AuthError(message, 401 if code in (400, 401, 403) else code) from None
     except (URLError, TimeoutError, OSError):
+        logger.warning('Supabase Auth request method=%s endpoint=%s status=0 error_code=network_error', method, endpoint)
         raise AuthError('Không kết nối được Supabase Auth. Hãy thử lại sau.', 503) from None
+    except AuthError:
+        raise
     except (ValueError, json.JSONDecodeError):
+        logger.warning('Supabase Auth request method=%s endpoint=%s status=502 error_code=invalid_response', method, endpoint)
         raise AuthError('Phản hồi Supabase Auth không hợp lệ.', 502) from None
 
 
@@ -73,7 +101,7 @@ def current_user(token):
     if not token:
         return None
     try:
-        result = call('user', token=token)
+        result = call('user', method='GET', token=token)
     except AuthError as error:
         if error.status == 401:
             return None
@@ -87,7 +115,7 @@ def current_user(token):
         'user_metadata':result.get('user_metadata') or {}}
 
 
-def service_call(path, *, method='GET', payload=None):
+def service_call(path, *, method, payload=None):
     """Supabase Admin API; service key is server-only and never returned or logged."""
     url = os.environ.get('SUPABASE_URL', '').strip().rstrip('/')
     key = os.environ.get('SUPABASE_SERVICE_ROLE_KEY', '').strip()
@@ -96,18 +124,35 @@ def service_call(path, *, method='GET', payload=None):
     body = None if payload is None else json.dumps(payload, separators=(',', ':')).encode()
     headers = {'apikey': key, 'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}
     if body is not None: headers['Content-Type'] = 'application/json'
-    req = Request(url + '/auth/v1/admin/' + path.lstrip('/'), data=body, headers=headers, method=method)
+    endpoint = _safe_endpoint(path, admin=True)
+    request_endpoint = '/auth/v1/admin/' + path.lstrip('/')
+    req = Request(url + request_endpoint, data=body, headers=headers, method=method)
     try:
         with urlopen(req, timeout=8) as response:
             content=response.read(512001)
-            if len(content)>512000: raise AuthError('Phản hồi quản trị Supabase quá lớn.',502)
+            if len(content)>512000:
+                logger.warning('Supabase Auth Admin request method=%s endpoint=%s status=%s error_code=response_too_large', method, endpoint, response.status)
+                raise AuthError('Phản hồi quản trị Supabase quá lớn.',502)
+            logger.info('Supabase Auth Admin request method=%s endpoint=%s status=%s', method, endpoint, response.status)
             return json.loads(content) if content else {}
     except HTTPError as error:
+        try:
+            details=json.loads(error.read(16_384))
+        except Exception:
+            details={}
+        logger.warning('Supabase Auth Admin request method=%s endpoint=%s status=%s error_code=%s', method, endpoint, error.code, _safe_error_code(details))
         if error.code == 429: raise AuthError('Thao tác đang quải; vui lòng thử lại sau.',429) from None
         raise AuthError('Supabase Admin API chưa xử lý được yêu cầu.',502) from None
     except (URLError, TimeoutError, OSError):
+        logger.warning('Supabase Auth Admin request method=%s endpoint=%s status=0 error_code=network_error', method, endpoint)
         raise AuthError('Không kết nối được Supabase Admin API.',503) from None
 
 
+    except AuthError:
+        raise
+    except (ValueError, json.JSONDecodeError):
+        logger.warning('Supabase Auth Admin request method=%s endpoint=%s status=502 error_code=invalid_response', method, endpoint)
+        raise AuthError('Invalid Supabase Admin API response.',502) from None
+
 def send_password_reset(email, redirect_to):
-    return call('recover', payload={'email':email,'gotrue_meta_security':{},'redirect_to':redirect_to})
+    return call('recover', method='POST', payload={'email':email,'gotrue_meta_security':{},'redirect_to':redirect_to})

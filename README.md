@@ -37,7 +37,7 @@ python -m venv .venv
 npm.cmd ci
 npm.cmd run setup:ocr
 # Điền các biến trong .env.local theo hướng dẫn tại CONFIGURATION.md rồi chạy:
-.venv\Scripts\python.exe scripts/setup_database.py
+.venv\Scripts\python.exe scripts/setup_database.py --project-ref YOUR_PROJECT_REF
 .venv\Scripts\python.exe server.py
 ```
 
@@ -70,4 +70,4 @@ Run the unit tests that do not connect to PostgreSQL:
 
 ## Nâng cấp / triển khai
 
-**Code mới cần migrations 001–004.** Xem [DEPLOYMENT.md](DEPLOYMENT.md) để cấu hình Auth, giữ dữ liệu cũ và nâng schema. Deploy Vercel không xóa PostgreSQL; migrations được áp dụng riêng, có phiên bản.
+**Code mới cần migrations 001-004.** Xem [DEPLOYMENT.md](DEPLOYMENT.md) để cấu hình Auth và nâng schema.

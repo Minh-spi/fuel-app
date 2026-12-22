@@ -33,15 +33,15 @@ Không cần thêm các biến timeout trừ khi muốn thay đổi mặc địn
 
 ## Khởi tạo PostgreSQL một lần
 
-1. Điền `MIGRATION_DATABASE_URL` và `RUNTIME_DB_PASSWORD` trong `.env.local`.
-2. Điền `DATABASE_URL` với user runtime và cùng mật khẩu runtime. Nếu chưa có role, tạo chuỗi runtime theo thông tin Transaction pooler và username `fuel_runtime.<project-ref>`.
+1. Lấy project ref từ Project URL của Supabase mới và sao chép `.env.example` thành `.env.local`.
+2. Cấu hình `SUPABASE_URL`, public key, `MIGRATION_DATABASE_URL`, `RUNTIME_DB_PASSWORD` và `DATABASE_URL`. Tất cả URL phải cùng project ref; runtime user là `fuel_runtime.<project-ref>`.
 3. Tại PowerShell, từ `D:\fuel-app`, chạy:
 
    ```powershell
-   .venv\Scripts\python.exe scripts/setup_database.py
+   .venv\Scripts\python.exe scripts/setup_database.py --project-ref YOUR_PROJECT_REF
    ```
 
-4. Kết quả thành công phải có `database: ready`. Script chạy tất cả migration còn thiếu theo thứ tự, cấp quyền cho role runtime và kiểm tra kết nối. Chỉ chạy lại khi cần bổ sung migration/quyền; không chạy khi khởi động app trên Vercel.
+4. Kết quả thành công phải có `database: ready`. Setup kiểm tra project ref trước khi kết nối, chạy các migration còn thiếu, cấp quyền runtime và kiểm tra readiness.
 
 Nếu đây không phải database mới, hãy sao lưu trước. Migration 002 ghi bản sao các bảng cũ vào `note/backups/` trước khi thay đổi cấu trúc; bản sao này không thay thế backup đầy đủ của Supabase.
 
@@ -74,7 +74,7 @@ Chi tiết Custom SMTP, Gmail/provider credentials và mẫu email OTP: [SMTP_SE
 
 ## File cấu hình khác
 
-- `.gitignore` bỏ qua `.env.local` và mọi file `.env*`; không đưa credential vào Git.
+- `.gitignore` bỏ qua `.env.local` và `.env*`, ngoại trừ `.env.example`; không commit thông tin bí mật.
 - `.vercelignore` loại file bí mật và dữ liệu local khỏi gói deploy.
 - `vercel.json` chỉ cấu hình Flask build, function và lịch Cron; không chứa URL hay secret.
-- `.env.example` đã được bỏ vì app không tự đọc file đó. Các biến local được ghi trực tiếp trong `.env.local`; hướng dẫn có thể đưa lên GitHub nằm trong file này.
+- `.env.example` liệt kê tên biến và giá trị mặc định an toàn để sao chép thành `.env.local`; file mẫu không chứa secrets.

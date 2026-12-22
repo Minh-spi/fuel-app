@@ -126,7 +126,7 @@ def register():
         access.rate_limit(db,'register_ip',client_identity(),5,3600)
         if db.execute('SELECT 1 FROM reserved_usernames WHERE username=%s',(username,)).fetchone(): raise ValueError('Username này không được sử dụng.')
         if db.execute('SELECT 1 FROM profiles WHERE lower(username)=lower(%s)',(username,)).fetchone(): raise ValueError('Username này đã được sử dụng.')
-    result=auth.call('signup',payload={'email':email,'password':password,'data':{
+    result=auth.call('signup',method='POST',payload={'email':email,'password':password,'data':{
         'username':username,'full_name':full_name,'terms_accepted':True,
         'terms_version':terms,'privacy_version':privacy}})
     user=result.get('user') or result
@@ -183,7 +183,7 @@ def verify_signup_otp():
     if not email or len(email)>320 or not token.isdigit() or len(token)!=6:
         raise ValueError('Nhập mã xác thực gồm 6 chữ số.')
     with connect() as db: access.rate_limit(db,'otp_verify',client_identity()+'|'+email,10,900)
-    result=auth.call('verify',payload={'type':'signup','email':email,'token':token})
+    result=auth.call('verify',method='POST',payload={'type':'signup','email':email,'token':token})
     user=result.get('user') or {}
     if not (result.get('access_token') and user.get('id') and (user.get('email_confirmed_at') or user.get('confirmed_at'))):
         raise auth.AuthError('Mã xác thực không đúng hoặc đã hết hạn.',400)
@@ -198,7 +198,7 @@ def resend_signup_otp():
     _,resend_seconds,ready=otp_settings()
     if not ready: raise auth.AuthConfigurationError('OTP expiry must match the Supabase Auth configuration.')
     with connect() as db: access.rate_limit(db,'otp_resend',client_identity()+'|'+email,1,resend_seconds)
-    auth.call('resend',payload={'type':'signup','email':email})
+    auth.call('resend',method='POST',payload={'type':'signup','email':email})
     return respond({'ok':True,'message':'Nếu có tài khoản đăng ký đang chờ xác thực, mã mới sẽ được gửi.'})
 
 @app.post('/api/auth/login')
@@ -214,7 +214,7 @@ def login():
             row=db.execute('SELECT email FROM profiles WHERE lower(username)=lower(%s)',(username,)).fetchone()
             email=row['email'] if row else 'invalid-'+username+'@invalid.local'
     try:
-        result=auth.call('token?grant_type=password',payload={'email':email,'password':password})
+        result=auth.call('token?grant_type=password',method='POST',payload={'email':email,'password':password})
     except auth.AuthError:
         raise auth.AuthError('Email/username hoặc mật khẩu chưa đúng.',401) from None
     user=result.get('user') or {}
@@ -228,7 +228,7 @@ def login():
 def refresh_auth_session():
     data=read_data();refresh_token=str(data.get('refresh_token') or '').strip()
     if not refresh_token: raise ValueError('Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.')
-    return respond(auth.call('token?grant_type=refresh_token',payload={'refresh_token':refresh_token}))
+    return respond(auth.call('token?grant_type=refresh_token',method='POST',payload={'refresh_token':refresh_token}))
 
 @app.post('/api/auth/recovery')
 def recovery_request():
@@ -236,7 +236,7 @@ def recovery_request():
     if not email or len(email)>320: raise ValueError('Email không hợp lệ.')
     with connect() as db: access.rate_limit(db,'recovery_ip',client_identity(),5,3600)
     origin=os.environ.get('APP_ORIGIN','').rstrip('/')
-    auth.call('recover?'+__import__('urllib.parse').parse.urlencode({'redirect_to':origin+'/?auth=recovery'}),payload={'email':email})
+    auth.call('recover?'+__import__('urllib.parse').parse.urlencode({'redirect_to':origin+'/?auth=recovery'}),method='POST',payload={'email':email})
     return respond({'ok':True,'message':'Nếu tài khoản tồn tại, email khôi phục sẽ được gửi.'})
 
 
@@ -345,7 +345,7 @@ def admin_password_reset(user_id):
         row=db.execute('SELECT email FROM profiles WHERE user_id=%s',(user_id,)).fetchone()
         if row is None: return respond({'error':'Không tìm thấy tài khoản.'},404)
         access.audit(db,g.owner_id,'user.password_reset_requested','user',user_id)
-    auth.call('recover?'+__import__('urllib.parse').parse.urlencode({'redirect_to':os.environ.get('APP_ORIGIN','').rstrip('/')+'/?auth=recovery'}),payload={'email':row['email']})
+    auth.call('recover?'+__import__('urllib.parse').parse.urlencode({'redirect_to':os.environ.get('APP_ORIGIN','').rstrip('/')+'/?auth=recovery'}),method='POST',payload={'email':row['email']})
     return respond({'ok':True})
 
 @app.get('/api/admin/audit-logs')

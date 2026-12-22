@@ -38,6 +38,12 @@ def check_database():
         for row in db.execute("SELECT c.relname AS table_name,a.attname AS column_name FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid WHERE n.nspname='fuel_app' AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped"):
             actual_columns.setdefault(row['table_name'],set()).add(row['column_name'])
         missing_tables=sorted(set(required)-present)
+        required_fuel_type_codes={'E10_RON95_III','E10_RON95_V','E5_RON92_II','RON95_III'}
+        if 'fuel_types' in present:
+            present_fuel_type_codes={r['code'] for r in db.execute('SELECT code FROM fuel_app.fuel_types')}
+            missing_fuel_types=sorted(required_fuel_type_codes-present_fuel_type_codes)
+        else:
+            missing_fuel_types=sorted(required_fuel_type_codes)
         missing_columns={table:sorted(columns-actual_columns.get(table,set())) for table,columns in required.items() if table in present and columns-actual_columns.get(table,set())}
         has_migrations=bool(db.execute("SELECT to_regclass('fuel_app.schema_migrations') IS NOT NULL AS present").fetchone()['present'])
         migration_ledger_readable=has_migrations and db.execute("SELECT has_table_privilege(current_user,'fuel_app.schema_migrations','SELECT') AS allowed").fetchone()['allowed']
@@ -60,17 +66,64 @@ def check_database():
             for privilege in privileges:
                 ok=db.execute('SELECT has_table_privilege(current_user,%s,%s) AS allowed',('fuel_app.'+table,privilege)).fetchone()['allowed']
                 if not ok: missing_privileges.append('fuel_app.'+table+':'+privilege)
-        sequences=('vehicles_id_seq','refueling_logs_id_seq','fuel_prices_id_seq','price_sync_runs_id_seq','audit_logs_id_seq')
-        for sequence in sequences:
+        expected_indexes={
+            'fuel_history','price_history_v2','fuel_log_price','vehicle_fuel_type','refueling_fuel_type',
+            'vehicles_owner','fuel_price_manual_unique','fuel_price_legacy_manual_unique','fuel_price_shared_unique',
+            'fuel_price_owner','price_sync_once_per_day','price_sync_recent','profile_username_unique',
+            'profiles_status_created','profiles_email_lower','user_roles_role','audit_logs_recent',
+            'audit_logs_actor_recent','audit_logs_target_recent','auth_rate_limits_expiry'}
+        actual_indexes={r['indexname'] for r in db.execute("SELECT indexname FROM pg_catalog.pg_indexes WHERE schemaname='fuel_app'")}
+        missing_indexes=sorted(expected_indexes-actual_indexes)
+        primary_key_tables={r['table_name'] for r in db.execute("""
+            SELECT c.relname AS table_name FROM pg_catalog.pg_constraint k
+            JOIN pg_catalog.pg_class c ON c.oid=k.conrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='fuel_app' AND k.contype='p'
+        """)}
+        missing_primary_keys=sorted(set(required)-primary_key_tables)
+        fk_counts={r['table_name']:r['count'] for r in db.execute("""
+            SELECT c.relname AS table_name,count(*) AS count FROM pg_catalog.pg_constraint k
+            JOIN pg_catalog.pg_class c ON c.oid=k.conrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='fuel_app' AND k.contype='f' GROUP BY c.relname
+        """)}
+        # owner_id is intentionally enforced by Flask ownership checks, not an FK.
+        expected_foreign_keys={'vehicles':1,'fuel_prices':1,'refueling_logs':3,'profiles':1,'user_roles':2,'audit_logs':1}
+        missing_foreign_keys={table:{'expected_at_least':count,'actual':fk_counts.get(table,0)}
+            for table,count in expected_foreign_keys.items() if fk_counts.get(table,0)<count}
+        check_counts={r['table_name']:r['count'] for r in db.execute("""
+            SELECT c.relname AS table_name,count(*) AS count FROM pg_catalog.pg_constraint k
+            JOIN pg_catalog.pg_class c ON c.oid=k.conrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='fuel_app' AND k.contype='c' GROUP BY c.relname
+        """)}
+        expected_checks={'vehicles':5,'fuel_prices':4,'refueling_logs':7,'fuel_types':4,
+            'price_sync_runs':3,'profiles':3,'user_roles':1,'reserved_usernames':1,
+            'audit_logs':3,'auth_rate_limits':2}
+        missing_check_constraints={table:{'expected_at_least':count,'actual':check_counts.get(table,0)}
+            for table,count in expected_checks.items() if check_counts.get(table,0)<count}
+        sequences=('vehicles_id_seq','refueling_logs_id_seq','fuel_prices_id_seq','fuel_types_id_seq','price_sync_runs_id_seq','audit_logs_id_seq')
+        actual_sequences={r['sequence_name'] for r in db.execute("""
+            SELECT c.relname AS sequence_name FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='fuel_app' AND c.relkind='S'
+        """)}
+        missing_sequences=sorted(set(sequences)-actual_sequences)
+        for sequence in ('vehicles_id_seq','refueling_logs_id_seq','fuel_prices_id_seq','price_sync_runs_id_seq','audit_logs_id_seq'):
             table=sequence.removesuffix('_id_seq')
-            if table in present and not db.execute("SELECT has_sequence_privilege(current_user,%s,'USAGE') AS allowed",('fuel_app.'+sequence,)).fetchone()['allowed']:
+            if sequence in actual_sequences and table in present and not db.execute("SELECT has_sequence_privilege(current_user,%s,'USAGE') AS allowed",('fuel_app.'+sequence,)).fetchone()['allowed']:
                 missing_privileges.append('fuel_app.'+sequence+':USAGE')
         if not db.execute("SELECT has_schema_privilege(current_user,'fuel_app','USAGE') AS allowed").fetchone()['allowed']:
             missing_privileges.append('fuel_app:USAGE')
     if has_migrations and not migration_ledger_readable: missing_privileges.append('fuel_app.schema_migrations:SELECT')
-    ok=migration_ledger_readable and not any((missing_tables,missing_columns,missing_migrations,unknown_migrations,missing_privileges))
+    ok=migration_ledger_readable and not any((missing_tables,missing_columns,missing_migrations,unknown_migrations,
+        missing_privileges,missing_indexes,missing_primary_keys,missing_foreign_keys,missing_check_constraints,
+        missing_sequences,missing_fuel_types))
     return {'ok':ok,'database':'ready' if ok else 'not_ready','database_identity':database_identity,
         'current_migration':max(applied) if applied else None,
         'migration_ledger_readable':migration_ledger_readable,
         'expected_migrations':sorted(expected),'missing_migrations':missing_migrations,'unknown_migrations':unknown_migrations,
-        'missing_tables':missing_tables,'missing_columns':missing_columns,'missing_privileges':missing_privileges}
+        'missing_tables':missing_tables,'missing_columns':missing_columns,'missing_indexes':missing_indexes,
+        'missing_primary_keys':missing_primary_keys,'missing_foreign_keys':missing_foreign_keys,
+        'missing_check_constraints':missing_check_constraints,'missing_sequences':missing_sequences,
+        'missing_fuel_types':missing_fuel_types,'missing_privileges':missing_privileges}

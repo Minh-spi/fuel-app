@@ -5,8 +5,8 @@
 Migration 002 thay đổi tên bảng/cột và ID; phải nâng cấp backend/frontend cùng schema. Không chạy migration production trong lúc app cũ tiếp tục ghi.
 
 1. Thử migration trên database thử hoặc bản sao. Giữ commit/deployment cũ và backup PostgreSQL trước thay đổi. Dừng ghi/tạm bảo trì app khi chuyển production.
-3. Chạy `.venv\Scripts\python.exe scripts/migrate.py`. Script chạy migration còn thiếu trong transaction, trước 002 khóa ghi và xuất bản sao các bảng v1/sequence vào `note/backups/`. Nếu không ghi được backup hoặc SQL lỗi, rollback transaction. Bản JSON này dùng đối chiếu/khôi phục thủ công với schema v1; không thay thế backup PostgreSQL đầy đủ và không có nút restore tự động.
-4. Chạy `.venv\Scripts\python.exe scripts/create_runtime_role.py` để bảo đảm quyền đọc danh mục và dùng sequence mới. Không đổi mật khẩu role đang có.
+3. Chạy `.venv\Scripts\python.exe scripts/migrate.py --project-ref YOUR_PROJECT_REF`. Script chạy migration còn thiếu trong transaction, trước 002 khóa ghi và xuất bản sao các bảng v1/sequence vào `note/backups/`. Nếu không ghi được backup hoặc SQL lỗi, rollback transaction. Bản JSON này dùng đối chiếu/khôi phục thủ công với schema v1; không thay thế backup PostgreSQL đầy đủ và không có nút restore tự động.
+4. Chạy `.venv\Scripts\python.exe scripts/create_runtime_role.py --project-ref YOUR_PROJECT_REF` để bảo đảm quyền đọc danh mục và dùng sequence mới. Không đổi mật khẩu role đang có.
 5. Chạy `.venv\Scripts\python.exe scripts/check_database.py`, cần `database: ready`.
 6. Deploy code mới lên Vercel rồi kiểm tra `/api/health`, `/api/state`, thêm/sửa/xóa, nhiều xe, OCR, giá theo ngày. Mở lại ghi sau khi kiểm tra. Reload các tab cũ để lấy frontend mới.
 
@@ -14,10 +14,10 @@ Nếu có lỗi sau cutover, không chỉ rollback deployment về code cũ: sch
 
 ## Migration ownership, Auth và OTP
 
-Code hiện tại cần migrations 001–004. Migration 003 thêm owner cho xe/giá nhập tay và nhật ký đồng bộ. Migration 004 tạo profile/role, rate limit và audit tables; backfill profile cùng role user cho Auth UUID hiện có. Không đổi UUID, ownership xe/log hoặc snapshot giá.
+Code hiện tại dùng migrations 001-004. Migration 003 thêm ownership và price-sync records. Migration 004 tạo profiles, user_roles, reserved_usernames, audit_logs và auth_rate_limits; backfill các Auth UUID hiện có thành user thường.
 
 1. Sao lưu Supabase/PostgreSQL và xác minh đúng project/role trước khi chạy migration. Không chạy trên production nếu chưa được chủ database cho phép.
-2. Chạy `.venv\Scripts\python.exe scripts/migrate.py`, rồi `.venv\Scripts\python.exe scripts/check_database.py`; check phải báo `ok: true`, có migration 004 và runtime `fuel_runtime`.
+2. Chạy `.venv\Scripts\python.exe scripts/migrate.py --project-ref YOUR_PROJECT_REF`, rồi `.venv\Scripts\python.exe scripts/check_database.py`; cần `ok: true`, migration 004 và runtime role `fuel_runtime`.
 3. Cấu hình Confirm email, OTP expiration 300 giây, Custom SMTP/template và hai biến `AUTH_OTP_TTL_SECONDS=300`, `AUTH_OTP_RESEND_SECONDS=60` theo [SMTP_SETUP.md](SMTP_SETUP.md).
 4. Deploy code, rồi thử đăng ký OTP bằng email do bạn kiểm soát. Kiểm tra email đã xác minh mới đăng nhập được; xe/log cũ vẫn gắn với Auth UUID/ownership hiện tại.
 
@@ -42,7 +42,7 @@ Tạo Supabase project → Connect → sao chép Session/Transaction pooler URL,
 | LEGACY_OWNER_EMAIL | Email đã xác nhận sở hữu dữ liệu cũ; bắt buộc trước đăng nhập đầu tiên nếu database có bản ghi chưa gán chủ |
 | CRON_SECRET | Secret cho endpoint Cron giá xăng trên Vercel |
 
-URL-encode ký tự đặc biệt trong mật khẩu của URI. RUNTIME_DB_PASSWORD dùng mật khẩu nguyên bản. Không dùng URL https Supabase, anon/service-role key thay cho PostgreSQL URI. Chạy `scripts/setup_database.py` để tạo schema, role và kiểm tra. Không tự import SQLite.
+Mã hóa ký tự đặc biệt trong URI password; `RUNTIME_DB_PASSWORD` dùng password nguyên bản. Project mới chạy `.venv\Scripts\python.exe scripts/setup_database.py --project-ref YOUR_PROJECT_REF`. Lệnh tạo schema, role, grants và readiness, và dừng nếu URL trỏ sang project khác.
 
 Runtime URL có thể dùng SUPABASE_DB_URL/POSTGRES_URL nếu chưa có DATABASE_URL, nhưng nên thống nhất DATABASE_URL. Backend tắt prepared statements cho Transaction pooler, bắt buộc SSL với host remote.
 
@@ -56,13 +56,13 @@ Trước khi đẩy một thay đổi backend có truy vấn SQL, Auth/profile, 
 .venv\Scripts\python.exe scripts/check_database.py
 ```
 
-Lệnh này chỉ đọc database và phải trả `ok: true`; nếu báo migration, bảng/cột hoặc quyền thiếu thì dừng deploy. Chạy `.venv\Scripts\python.exe scripts/migrate.py` là thao tác ghi riêng, chỉ thực hiện sau khi xác nhận đúng project/backup và được chủ sở hữu cho phép. Không chạy migration trong Vercel build, server startup hoặc API request.
+Lệnh này chỉ đọc database và phải trả `ok: true`; nếu báo migration, bảng/cột hoặc quyền thiếu thì dừng deploy. Chạy `.venv\Scripts\python.exe scripts/migrate.py --project-ref YOUR_PROJECT_REF` là thao tác ghi riêng, chỉ thực hiện sau khi xác nhận đúng project/backup và được chủ sở hữu cho phép. Không chạy migration trong Vercel build, server startup hoặc API request.
 
 Commit `backend/`, `migrations/`, `public/` (trừ vendor), `scripts/`, `tests/`, app.py, server.py, prices.py, requirements*.txt, package*.json, vercel.json, .python-version, .gitignore, .vercelignore và tài liệu README/DATABASE/DEPLOYMENT/CONFIGURATION.
 
 Không commit `note/`, `.env.local`, `.venv/`, node_modules, public/vendor, __pycache__. Ảnh mẫu từng ở root đã chuyển vào note; Git sẽ ghi nhận xóa đường dẫn cũ khi bạn stage thay đổi. Không commit file chứa mật khẩu.
 
-Vercel preset Flask; entrypoint app.py; build `npm ci && npm run setup:ocr`; không đặt Output Directory thành public. Public assets qua CDN; server.py chỉ dùng local. Vercel cần `DATABASE_URL`, `APP_ORIGIN`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` và `CRON_SECRET`. Không upload `MIGRATION_DATABASE_URL`/admin password. Lưu biến môi trường xong cần redeploy. Preview nên dùng database Supabase thử riêng; Cron chỉ chạy trên production.
+Vercel preset Flask; entrypoint app.py; build `npm ci && npm run setup:ocr`. Trên Vercel cần `DATABASE_URL`, `APP_ORIGIN`, `SUPABASE_URL`, một trong `SUPABASE_ANON_KEY`/`SUPABASE_PUBLISHABLE_KEY`, và `CRON_SECRET`. Chỉ thêm `SUPABASE_SERVICE_ROLE_KEY` phía server khi admin actions cần. Không upload `MIGRATION_DATABASE_URL` hoặc `RUNTIME_DB_PASSWORD`.
 
 API dữ liệu từ chối request không có Supabase access token. Public anon key không phải secret và không cấp quyền PostgreSQL; `fuel_app` không được thêm vào Supabase exposed schemas. Backend lọc dữ liệu xe/log theo user đã xác thực.
 

@@ -2,15 +2,21 @@
 import os
 import sys
 import json
+import argparse
 from datetime import datetime, timezone
 from psycopg import sql
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.config import ROOT
 from backend.db import connect, ConfigurationError
+from scripts.project_target import validate_project_target
 import psycopg
 
-def apply_migrations(url=None, *, backup_dir=None):
+def apply_migrations(url=None, *, backup_dir=None, project_ref=None):
+    if project_ref is not None:
+        validate_project_target(project_ref)
+    elif __name__ == '__main__':
+        raise ValueError('Pass --project-ref to confirm the intended Supabase project.')
     target = url or os.environ.get('MIGRATION_DATABASE_URL')
     if not target:
         raise ValueError('Set MIGRATION_DATABASE_URL before running migrations.')
@@ -49,7 +55,10 @@ def apply_migrations(url=None, *, backup_dir=None):
 
 if __name__ == '__main__':
     try:
-        apply_migrations()
+        parser = argparse.ArgumentParser(description='Apply pending Fuel App PostgreSQL migrations.')
+        parser.add_argument('--project-ref', required=True, help='Supabase project reference checked before connecting.')
+        args = parser.parse_args()
+        apply_migrations(project_ref=args.project_ref)
         print('PostgreSQL migrations applied.')
     except (ValueError, ConfigurationError, psycopg.Error) as error:
         print(f'Migration failed ({type(error).__name__}). Check configuration and database permissions; credentials are not printed.', file=sys.stderr)
